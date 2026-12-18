@@ -137,6 +137,8 @@ export class Actor {
     this.root.rotation.y = this.heading;
   }
   // Where a shooter aims for spotter feedback: centre mass.
+  // where this actor will have moved in t seconds, assuming he keeps walking
+  leadOffset(t, out) { return out.copy(this.vel).multiplyScalar(t); }
   aimPoint(out = new THREE.Vector3()) { return out.set(this.pos.x, this.pos.y + 1.15 + (POSE_Y[this.pose] || 0), this.pos.z); }
 
   hitTest(p0, p1, off) {
@@ -379,13 +381,24 @@ export class Plate {
     if (move) W.box(move.amp * 2 + 3, 0.12, 0.3, 0x6a6258, x, y + 0.06, z + 0.4);
   }
   aimPoint(out = new THREE.Vector3()) { return out.copy(this.center); }
-  hitTest(p0, p1) {
+  // steady speed across the rail with a short stop at each end: [x, vx] at time u
+  sled(u) {
+    const { amp, speed, pause } = this.move, run = 2 * amp / speed, cyc = 2 * (run + pause);
+    u %= cyc;
+    if (u < run) return [this.x0 - amp + speed * u, speed];
+    if (u < run + pause) return [this.x0 + amp, 0];
+    if (u < 2 * run + pause) return [this.x0 + amp - speed * (u - run - pause), -speed];
+    return [this.x0 - amp, 0];
+  }
+  leadOffset(t, out) { out.set(this.move ? this.sled(this.mt + t)[0] - this.center.x : 0, 0, 0); return out; }
+  hitTest(p0, p1, off) {
     // plane z = center.z, disc radius r
     const dz = p1.z - p0.z;
     if (Math.abs(dz) < 1e-6) return null;
-    const t = (this.center.z - p0.z) / dz;
+    const cz = this.center.z + (off ? off.z : 0), cx = this.center.x + (off ? off.x : 0);
+    const t = (cz - p0.z) / dz;
     if (t < 0 || t > 1) return null;
-    const x = p0.x + (p1.x - p0.x) * t - this.center.x, y = p0.y + (p1.y - p0.y) * t - this.center.y;
+    const x = p0.x + (p1.x - p0.x) * t - cx, y = p0.y + (p1.y - p0.y) * t - this.center.y;
     return x * x + y * y <= this.r * this.r ? { t, part: 'plate' } : null;
   }
   ring() {
@@ -395,9 +408,8 @@ export class Plate {
   update(dt) {
     if (this.move) {
       this.mt += dt;
-      const w = Math.PI * 2 / this.move.period;
-      const x = this.x0 + this.move.amp * Math.sin(this.mt * w);
-      this.vel.x = this.move.amp * w * Math.cos(this.mt * w); this.speed = Math.abs(this.vel.x);
+      const [x, v] = this.sled(this.mt);
+      this.vel.x = v; this.speed = Math.abs(v);
       this.root.position.x = x; this.center.x = x; this.pos.x = x;
     }
     this.swv += (-30 * this.sw - 1.5 * this.swv) * dt;

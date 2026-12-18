@@ -50,7 +50,7 @@ export function drawMarks(list) {
 export function scopeVisible(on) { sc.style.display = on ? 'block' : 'none'; $('dot').style.display = on ? 'none' : 'block'; }
 
 // First-focal-plane mil reticle: marks stay true at every magnification.
-export function drawScope({ fov, mag, nv, lit, rangeTxt, pred }) {
+export function drawScope({ fov, mag, nv, lit, rangeTxt, pred, leads }) {
   const c = g2;
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, W, H);
@@ -100,6 +100,23 @@ export function drawScope({ fov, mag, nv, lit, rangeTxt, pred }) {
   }
   // centre aiming dot when illuminated
   if (lit) { c.beginPath(); c.arc(cx, cy, 1.6, 0, Math.PI * 2); c.fill(); }
+  // lead rings: where each moving target will be when a round sent now arrives
+  if (leads) for (const l of leads) {
+    const bx = cx + l.bx * 1000 * ppm, by = cy - l.by * 1000 * ppm;
+    const lx = cx + l.ax * 1000 * ppm, ly = cy - l.ay * 1000 * ppm;
+    if (Math.hypot(lx - cx, ly - cy) > R * 0.95 && Math.hypot(bx - cx, by - cy) > R * 0.95) continue;
+    const rr = Math.max(7, l.r * 1000 * ppm);
+    c.save();
+    c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.clip();
+    c.setLineDash([3, 3]); c.lineWidth = 1.2; c.strokeStyle = 'rgba(120,220,255,.8)';
+    c.beginPath(); c.moveTo(bx, by); c.lineTo(lx, ly); c.stroke();
+    c.setLineDash([]);
+    c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.6)'; c.beginPath(); c.arc(lx, ly, rr, 0, Math.PI * 2); c.stroke();
+    c.lineWidth = 1.6; c.strokeStyle = '#7fdcff'; c.stroke();
+    c.font = '600 11px Barlow Condensed, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'top';
+    c.fillStyle = '#7fdcff'; c.fillText('LEAD', lx, ly + rr + 3);
+    c.restore();
+  }
   // predicted point of impact for whatever the diamond covers
   if (pred) {
     const px = cx + pred.ax * 1000 * ppm, py = cy - pred.ay * 1000 * ppm;
@@ -111,6 +128,10 @@ export function drawScope({ fov, mag, nv, lit, rangeTxt, pred }) {
       c.stroke();
       if (pred.onTarget) { c.fillStyle = 'rgba(255,74,42,.55)'; c.fill(); }
       c.beginPath(); c.arc(px, py, 1.3, 0, Math.PI * 2); c.fillStyle = '#ff9a2a'; c.fill();
+      if (pred.auto) {
+        c.font = '600 11px Barlow Condensed, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'top';
+        c.fillStyle = '#ff9a2a'; c.fillText('AUTO-LEAD', px, py + s + 4);
+      }
     }
   }
   // readouts inside the eyepiece

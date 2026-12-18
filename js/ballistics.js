@@ -89,3 +89,24 @@ export function solution(rifle, zero, range) {
 }
 
 export const tmpV = new THREE.Vector3();
+
+// Time of flight (s) to `range` metres, read from a per-rifle table.
+const tofCache = new Map();
+export function tof(rifle, range) {
+  let tab = tofCache.get(rifle.id);
+  if (!tab) {
+    tab = [0];
+    let x = 0, y = 0, t = 0, vx = rifle.v0, vy = 0;
+    for (let r = 10; r <= 3000; r += 10) {
+      while (x < r && t < 10) {
+        const s = Math.sqrt(vx * vx + vy * vy);
+        vx -= rifle.k * s * vx * SIM_DT; vy -= (rifle.k * s * vy + G) * SIM_DT;
+        x += vx * SIM_DT; y += vy * SIM_DT; t += SIM_DT;
+      }
+      tab.push(t);
+    }
+    tofCache.set(rifle.id, tab);
+  }
+  const f = Math.max(0, Math.min(range, 2999)) / 10, i = Math.floor(f);
+  return tab[i] + (tab[i + 1] - tab[i]) * (f - i);
+}

@@ -190,7 +190,7 @@ function buildMission(i) {
   const p = m.player;
   S.eye.set(p.x, W.heightAt(p.x, p.z) + 0.45, p.z); S.yaw = p.yaw; S.pitch = p.pitch;
   S.stats = { shots: 0, hits: 0, kills: 0, heads: 0, longest: 0, civs: 0, hitsTaken: 0 };
-  S.score = 0; S.chain = 0; S.lastKillT = -99; S.pred = null; S.autoRange = null; H.setScore(0);
+  S.score = 0; S.chain = 0; S.lastKillT = -99; S.pred = null; S.autoRange = null; S.leads = null; H.setScore(0);
   S.objectives = m.objectives.map(o => ({ ...o }));
   G = makeG(m);
   m.spawn(G);
@@ -301,7 +301,7 @@ function setScope(on, silent) {
   rifleModel.visible = !on;
   H.scopeVisible(on);
   if (!silent) { A.zoomTick(); H.fade(true); setTimeout(() => H.fade(false), 90); }
-  if (!on) { S.holding = false; S.pred = null; S.autoRange = null; }
+  if (!on) { S.holding = false; S.pred = null; S.autoRange = null; S.leads = null; }
 }
 function toggleScope() { if (!S.cam) setScope(!S.scoped); }
 function zoom(dir) {
@@ -348,6 +348,7 @@ function fire() {
   const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
   const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
   const dir = f.clone().applyAxisAngle(right, B.zeroAngle(R, S.zero));
+  if (recruit()) autoLead(dir);
   const rr = Math.sqrt(Math.random()) * R.disp, ra = Math.random() * Math.PI * 2;
   dir.applyAxisAngle(up, Math.cos(ra) * rr).applyAxisAngle(right, Math.sin(ra) * rr).normalize();
   const pos = camera.position.clone().addScaledVector(up, -B.SIGHT_H);
@@ -367,6 +368,16 @@ function fire() {
   S.world.puff(pos.clone().addScaledVector(f, 1.6).addScaledVector(up, -0.35), 0xb5a68a, 3, 0.45, 1.4, 0.7, 0.2);
   S.mission.onShot?.(G);
   if (save.settings.bulletCam) maybeBulletCam(b, pos, dir);
+}
+
+// Recruit: if the diamond sits on a moving target, swing the shot ahead of him
+// by the distance he will walk while the round is in the air.
+function autoLead(dir) {
+  const p = predictShot(S.wind, false);
+  if (!p || !p.actor || !moving(p.actor) || !(isHostile(p.actor) || p.actor.kind === 'plate')) return;
+  const want = p.land.clone().add(p.actor.leadOffset(p.t, new THREE.Vector3()));
+  const u0 = p.land.sub(p.muzzle).normalize(), u1 = want.sub(p.muzzle).normalize();
+  dir.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(u0, u1)).normalize();
 }
 
 function makeTrail() {
@@ -573,7 +584,14 @@ function spotterMiss(b, pt) {
   const parts = [];
   if (Math.abs(dy) >= (r ? 0.35 : 0.15)) parts.push(`${dy < 0 ? 'low' : 'high'} ${fmt(dy)}`);
   if (Math.abs(dx) >= (r ? 0.35 : 0.15)) parts.push(`${dx < 0 ? 'left' : 'right'} ${fmt(dx)}`);
-  H.say('FINCH', parts.length ? `Miss. ${parts.join(', ')} mil.`.replace('Miss. l', 'Miss. L').replace('Miss. h', 'Miss. H').replace('Miss. r', 'Miss. R') : 'Miss by a hair. Same hold, smoother trigger.');
+  let msg = parts.length ? `Miss. ${parts.join(', ')} mil.`.replace('Miss. l', 'Miss. L').replace('Miss. h', 'Miss. H').replace('Miss. r', 'Miss. R') : 'Miss by a hair. Same hold, smoother trigger.';
+  if (best.speed > 0.3 && !recruit()) {
+    const lead = best.speed * B.tof(S.rifle, td) / td * 1000;
+    const side = angleDiff(az(ap), az(ap.clone().add(best.vel))) > 0 ? 'right' : 'left';
+    msg += best.kind === 'plate' ? ` It's moving. Hold ${lead.toFixed(1)} mil ${side} of it.` : ` He's moving. Hold ${lead.toFixed(1)} mil ${side} of him.`;
+    if (!real()) msg += ' Put the diamond in the blue lead ring.';
+  }
+  H.say('FINCH', msg);
 }
 
 // ---------------------------------------------------------------- bullet camera
@@ -738,10 +756,25 @@ function boreDir(out) {
 
 // On Recruit and Marksman the scope shows where the round will land: the
 // bullet's real path (drop always, wind too on Recruit) traced to the first
-// thing it would strike.
-function traceSeg(p0, p1) {
+// thing it would strike. A walking man covers a metre or more while the round
+// is in the air, so moving targets need care:
+//  - Recruit leads for you: put the diamond on him and the shot is steered to
+//    where he will be.
+//  - Marksman shows a lead ring ahead of each moving target. The diamond turns
+//    red only when the round will meet him there.
+const _off = new THREE.Vector3();
+function isHostile(a) { return a && a.alive && (a.kind === 'enemy' || a.kind === 'vip' || (a.kind === 'plate' && !a.hit)); }
+function moving(a) { return !!a.vel && (a.speed > 0.05 || !!a.move); }
+function traceSeg(p0, p1, tB, lead) {
   let best = null;
-  for (const a of S.actors) { const h = a.hitTest(p0, p1); if (h && (!best || h.t < best.t)) best = { t: h.t, actor: a }; }
+  for (const a of S.actors) {
+    const h = a.hitTest(p0, p1);
+    if (h && (!best || h.t < best.t)) best = { t: h.t, actor: a, fut: false };
+    if (lead && moving(a)) {
+      const hf = a.hitTest(p0, p1, a.leadOffset(tB, _off));
+      if (hf && (!best || hf.t <= best.t)) best = { t: hf.t, actor: a, fut: true };
+    }
+  }
   const sh = S.world.segSolids(p0, p1); if (sh && (!best || sh.t < best.t)) best = { t: sh.t };
   const W = S.world;
   if (p1.y < W.heightAt(p1.x, p1.z)) {
@@ -755,29 +788,57 @@ function traceSeg(p0, p1) {
   }
   return best;
 }
-function updatePredict(dt) {
-  if (!S.scoped || S.cam || real() || S.screen !== 'play') { S.pred = null; S.autoRange = null; return; }
-  if ((S.predT -= dt) > 0) return;
-  S.predT = 0.1;
+// Fly a copy of the round from the bore as the rifle points now.
+function predictShot(wind, lead) {
   applyCamera(); camera.updateMatrixWorld();
   const q = camera.quaternion, o = camera.position;
   const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
   const sim = { pos: o.clone().addScaledVector(up, -B.SIGHT_H), prev: new THREE.Vector3(), vel: boreDir(new THREE.Vector3()).multiplyScalar(S.rifle.v0), k: S.rifle.k, t: 0 };
-  const wind = recruit() ? S.wind : { x: 0, z: 0 };
-  const from = sim.pos.clone();
-  let land = null, actor = null;
-  for (let i = 1; i <= 2400 && !land; i++) {
+  const from = sim.pos.clone(), muzzle = sim.pos.clone();
+  for (let i = 1; i <= 2400; i++) {
     B.step(sim, wind, B.SIM_DT);
     if (i % 4 && i !== 2400) continue;
-    const h = traceSeg(from, sim.pos);
-    if (h) { land = from.clone().lerp(sim.pos, h.t); actor = h.actor; }
+    const h = traceSeg(from, sim.pos, sim.t, lead);
+    if (h) {
+      const t0 = sim.t - B.SIM_DT * 4;
+      return { land: from.clone().lerp(sim.pos, h.t), actor: h.actor || null, fut: !!h.fut, t: t0 + (sim.t - t0) * h.t, muzzle };
+    }
     from.copy(sim.pos);
   }
-  if (!land) { S.pred = null; S.autoRange = null; return; }
-  S.autoRange = land.distanceTo(o);
-  const loc = land.sub(o).applyQuaternion(q.clone().invert());
-  const hostile = actor && actor.alive && (actor.kind === 'enemy' || actor.kind === 'vip' || (actor.kind === 'plate' && !actor.hit));
-  S.pred = { ax: Math.atan2(loc.x, -loc.z), ay: Math.atan2(loc.y, -loc.z), onTarget: !!hostile };
+  return null;
+}
+function updatePredict(dt) {
+  if (!S.scoped || S.cam || real() || S.screen !== 'play') { S.pred = null; S.autoRange = null; S.leads = null; return; }
+  updateLeads();
+  if ((S.predT -= dt) > 0) return;
+  S.predT = 0.1;
+  const rec = recruit();
+  const p = predictShot(rec ? S.wind : { x: 0, z: 0 }, !rec);
+  if (!p) { S.pred = null; S.autoRange = null; return; }
+  const o = camera.position, q = camera.quaternion;
+  S.autoRange = p.land.distanceTo(o);
+  const loc = p.land.clone().sub(o).applyQuaternion(q.clone().invert());
+  const a = p.actor;
+  // a moving target only counts on Marksman when the round meets him where he will be
+  const onTarget = isHostile(a) && (rec || p.fut || !moving(a));
+  S.pred = { ax: Math.atan2(loc.x, -loc.z), ay: Math.atan2(loc.y, -loc.z), onTarget, auto: rec && onTarget && moving(a) };
+}
+// Marksman: a ring where each moving target will be when a round sent now arrives.
+function updateLeads() {
+  if (recruit()) { S.leads = null; return; }
+  const o = camera.position, qi = camera.quaternion.clone().invert(), list = [];
+  const ap = new THREE.Vector3(), fp = new THREE.Vector3();
+  for (const a of S.actors) {
+    if (!isHostile(a) || a.hidden || !moving(a) || (a.speed < 0.3 && !a.move)) continue;
+    a.aimPoint(ap);
+    const d = ap.distanceTo(o);
+    if (d < 60) continue;
+    a.leadOffset(B.tof(S.rifle, d), fp).add(ap);
+    const l0 = ap.sub(o).applyQuaternion(qi), l1 = fp.sub(o).applyQuaternion(qi);
+    if (l0.z > 0) continue;
+    list.push({ bx: Math.atan2(l0.x, -l0.z), by: Math.atan2(l0.y, -l0.z), ax: Math.atan2(l1.x, -l1.z), ay: Math.atan2(l1.y, -l1.z), r: Math.atan2(0.3, d) });
+  }
+  S.leads = list;
 }
 
 // Finch's markers over everyone he has called out.
@@ -902,7 +963,7 @@ function frame(now) {
   updateMarks();
   adaptResolution(now);
   if (S.scoped && S.screen === 'play' && !S.cam) {
-    H.drawScope({ fov: THREE.MathUtils.degToRad(camera.fov), mag: S.mag, nv: S.nv, lit: !!S.mission?.nightVision && !S.nv, rangeTxt: S.autoRange ? `${Math.round(S.autoRange)} m` : S.range ? `${Math.round(S.range)} m` : '', pred: S.pred });
+    H.drawScope({ fov: THREE.MathUtils.degToRad(camera.fov), mag: S.mag, nv: S.nv, lit: !!S.mission?.nightVision && !S.nv, rangeTxt: S.autoRange ? `${Math.round(S.autoRange)} m` : S.range ? `${Math.round(S.range)} m` : '', pred: S.pred, leads: S.leads });
   }
 }
 

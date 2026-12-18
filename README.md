@@ -18,9 +18,13 @@ command, and the final shot decides which of four endings you get.
 
 - **Recruit** (default): an orange diamond in the scope marks exactly where the bullet will land,
   traced along its real flight path with drop and wind. Finch marks enemies, targets and friendlies,
-  your aim is steadier, and wounds heal if you go a few seconds without being hit.
-- **Marksman**: the diamond shows drop only, so you hold for the wind yourself. Markers stay on.
-- **Realistic**: no aids. Laser the range, dial your zero and read the wind from the flags.
+  your aim is steadier, and wounds heal if you go a few seconds without being hit. Moving targets are
+  led for you: keep the diamond on a walking man and the shot goes where he will be ("AUTO-LEAD").
+- **Marksman**: the diamond shows drop only, so you hold for the wind yourself. A blue ring ahead of
+  each moving target shows where he will be when the round arrives: put the diamond in the ring. The
+  diamond turns red only when the shot will connect. Markers stay on.
+- **Realistic**: no aids. Laser the range, dial your zero and read the wind from the flags. After a
+  miss on a moving target, Finch calls how many mils to lead him.
 
 Every hit scores points under the crosshair: headshots, long shots, moving targets, unaware targets
 and quick chains of kills all add bonuses, and each mission keeps your best score. Headshots, key

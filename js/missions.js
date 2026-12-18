@@ -149,7 +149,7 @@ const M1 = {
     G.plate({ id: 'p400', x: 14, z: -400, r: 0.28 });
     G.plate({ id: 'p600', x: -20, z: -600, r: 0.3 });
     G.plate({ id: 'p900', x: 18, z: -900, r: 0.32 });
-    G.plate({ id: 'mover', x: 0, z: -350, r: 0.32, move: { amp: 12, period: 9 } });
+    G.plate({ id: 'mover', x: 0, z: -350, r: 0.32, move: { amp: 12, speed: 3, pause: 1.5 } });
   },
   start(G) {
     G.flags.next = 0;
@@ -158,7 +158,9 @@ const M1 = {
       G.say('FINCH', G.recruit
         ? 'Right-click to scope. See the orange diamond? That\'s where your round lands, drop and wind included. Put the diamond on the steel, hold Shift, squeeze.'
         : 'Right-click to scope. The orange diamond shows your drop. Wind\'s on you: hold the diamond into it. Shift steadies your breathing.', 1);
-      G.say('FINCH', 'And there\'s a sled running across the lane at three-fifty. Lead it and it\'s worth a lot of points.', 1.5);
+      G.say('FINCH', G.recruit
+        ? 'And there\'s a sled running across the lane at three-fifty. Keep the diamond on it and the rifle works out the lead for you. Worth a lot of points.'
+        : 'And there\'s a sled running across the lane at three-fifty. See the blue ring in front of it? That\'s your lead. Put the diamond in the ring and squeeze.', 1.5);
     } else {
       G.say('FINCH', 'Get on glass with right-click. Mouse wheel zooms. Hold Shift to settle your breathing before you squeeze.', 1.5);
       G.say('FINCH', 'First plate: two hundred metres, just left of the lane. Rifle\'s zeroed at one hundred, so hold a hair high or dial up with the arrow keys.', 1.5);
