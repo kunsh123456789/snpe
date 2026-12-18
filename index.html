@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Long Shadow</title>
+<meta name="claude:search" content="Long Shadow is a story-driven 3D sniper game played in the browser. You lie prone as a marksman through five campaign missions (a dawn range qualification, a mountain checkpoint, a crowded market, a rainy night overwatch and a 1,400 metre shot at a dam), reading wind, dialing elevation and holding your breath while bullets drop, drift and take time to arrive. It resembles tactical long-range shooting simulators, with radio dialogue, briefings, debriefs and branching endings.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="scope"></canvas>
+<div id="nvfx"></div>
+<div id="fade"></div>
+
+<!-- Loading -->
+<section id="loading" class="screen show">
+  <div class="load-inner">
+    <h1 class="logo">Long Shadow</h1>
+    <p id="loadmsg">Loading the valley…</p>
+  </div>
+</section>
+
+<!-- Title -->
+<section id="title" class="screen">
+  <div class="title-inner">
+    <p class="kicker">Velmora, winter 2031</p>
+    <h1 class="logo">Long Shadow</h1>
+    <p class="tag">A marksman's campaign in five missions. Every shot is measured in metres, seconds, and what it costs.</p>
+    <nav class="menu" id="mainmenu">
+      <button id="btnContinue" class="primary">Continue</button>
+      <button id="btnNew">New campaign</button>
+      <button id="btnMissions">Mission select</button>
+      <button id="btnSettings">Settings</button>
+      <button id="btnControls">Controls</button>
+    </nav>
+    <p class="foot">Mouse and keyboard recommended · headphones help you hear the wind</p>
+  </div>
+</section>
+
+<!-- Prologue / story card -->
+<section id="story" class="screen">
+  <div class="card story-card">
+    <p class="kicker" id="storyKicker">Prologue</p>
+    <h2 id="storyTitle">The ceasefire is over</h2>
+    <div id="storyBody"></div>
+    <div class="row"><button id="storyNext" class="primary">Continue</button></div>
+  </div>
+</section>
+
+<!-- Mission select -->
+<section id="missions" class="screen">
+  <div class="card wide">
+    <h2>Mission select</h2>
+    <ol id="missionList" class="mlist"></ol>
+    <div class="row"><button class="back">Back</button></div>
+  </div>
+</section>
+
+<!-- Settings -->
+<section id="settings" class="screen">
+  <div class="card">
+    <h2>Settings</h2>
+    <div class="set">
+      <label for="setDiff">Difficulty</label>
+      <select id="setDiff">
+        <option value="standard">Standard: exact wind readout, spotter calls corrections in mils</option>
+        <option value="realistic">Realistic: read the wind from flags, more sway, rough spotter calls</option>
+      </select>
+    </div>
+    <div class="set"><label for="setSens">Mouse sensitivity <output id="sensOut">1.0</output></label><input id="setSens" type="range" min="0.2" max="3" step="0.1" value="1"></div>
+    <div class="set"><label for="setVol">Volume <output id="volOut">80</output></label><input id="setVol" type="range" min="0" max="100" step="5" value="80"></div>
+    <div class="set check"><input id="setCam" type="checkbox" checked><label for="setCam">Bullet camera on long shots at mission targets</label></div>
+    <div class="set check"><input id="setInv" type="checkbox"><label for="setInv">Invert vertical look</label></div>
+    <div class="set check"><input id="setVoice" type="checkbox"><label for="setVoice">Read radio lines aloud (browser voice)</label></div>
+    <div class="row"><button class="back primary">Done</button></div>
+  </div>
+</section>
+
+<!-- Controls -->
+<section id="controls" class="screen">
+  <div class="card">
+    <h2>Controls</h2>
+    <table class="keys">
+      <tr><td>Look</td><td>Mouse (click the view to capture it) or drag</td></tr>
+      <tr><td>Scope in / out</td><td>Right mouse button or E</td></tr>
+      <tr><td>Fire</td><td>Left mouse button</td></tr>
+      <tr><td>Zoom scope</td><td>Mouse wheel or + / −</td></tr>
+      <tr><td>Hold breath</td><td>Hold Shift or Space</td></tr>
+      <tr><td>Zero (elevation)</td><td>Arrow Up / Down or Page Up / Down, 50 m steps</td></tr>
+      <tr><td>Laser rangefinder</td><td>F</td></tr>
+      <tr><td>Ask spotter for wind</td><td>V</td></tr>
+      <tr><td>Reload</td><td>R</td></tr>
+      <tr><td>Night vision</td><td>N</td></tr>
+      <tr><td>Pause</td><td>Esc or P</td></tr>
+    </table>
+    <p class="note">The reticle marks are in milliradians: one mil covers 1 metre at 1,000 m, 0.5 m at 500 m. Laser the target, dial your zero to that range, then hold into the wind.</p>
+    <div class="row"><button class="back primary">Got it</button></div>
+  </div>
+</section>
+
+<!-- Briefing -->
+<section id="briefing" class="screen">
+  <div class="brief">
+    <div class="brief-head">
+      <p class="kicker" id="bCode">Mission 01</p>
+      <h2 id="bTitle">Cold Bore</h2>
+      <p id="bPlace" class="place"></p>
+    </div>
+    <div class="brief-grid">
+      <div class="brief-text" id="bText"></div>
+      <aside class="brief-side">
+        <canvas id="bMap" width="360" height="260" aria-label="Tactical sketch of the mission area"></canvas>
+        <h3>Objectives</h3>
+        <ul id="bObj" class="objs"></ul>
+        <h3>Loadout</h3>
+        <p id="bRifle" class="loadout"></p>
+        <h3>Conditions</h3>
+        <p id="bCond" class="loadout"></p>
+      </aside>
+    </div>
+    <div class="row"><button id="bBack">Back</button><button id="bDeploy" class="primary">Deploy</button></div>
+  </div>
+</section>
+
+<!-- In-game HUD -->
+<div id="hud" hidden>
+  <div id="obj">
+    <div id="mtitle"></div>
+    <ul id="objlist"></ul>
+    <div id="timer"></div>
+  </div>
+  <div id="windbox">
+    <svg id="windarrow" viewBox="-20 -20 40 40" aria-hidden="true"><path d="M0 -15 L8 2 L2 0 L2 15 L-2 15 L-2 0 L-8 2 Z"/></svg>
+    <div><div id="windtxt"></div><div id="compass"></div></div>
+  </div>
+  <div id="vitals">
+    <div class="vrow"><span>Heart</span><b id="hr">70</b><span>bpm</span></div>
+    <div class="bar"><i id="breathbar"></i></div><div class="blabel">Breath</div>
+    <div class="bar hp"><i id="hpbar"></i></div><div class="blabel">Health</div>
+  </div>
+  <div id="rifle">
+    <div id="rname"></div>
+    <div id="ammo"></div>
+    <div class="rgrid">
+      <span>Zero</span><b id="zero">100 m</b>
+      <span>Zoom</span><b id="zoom">—</b>
+      <span>Range</span><b id="rng">—</b>
+    </div>
+    <div id="rstate"></div>
+  </div>
+  <div id="radio"><b id="rwho"></b><span id="rtext"></span></div>
+  <div id="toast"></div>
+  <div id="shotinfo"></div>
+  <div id="dot"></div>
+  <div id="dmg"></div>
+  <div id="flash"></div>
+  <div id="letterbox"><i></i><i></i></div>
+  <div id="hint"></div>
+  <div id="touch" hidden>
+    <div class="tleft">
+      <button data-t="breath">Breath</button>
+      <button data-t="zoomout">−</button><button data-t="zoomin">+</button>
+      <button data-t="zerodn">Zero −</button><button data-t="zeroup">Zero +</button>
+    </div>
+    <div class="tright">
+      <button data-t="range">Range</button><button data-t="reload">Reload</button><button data-t="nv">NV</button>
+      <button data-t="scope">Scope</button><button data-t="fire" class="fire">Fire</button>
+      <button data-t="pause">Pause</button>
+    </div>
+  </div>
+</div>
+
+<!-- Pause -->
+<section id="pause" class="screen">
+  <div class="card">
+    <h2>Paused</h2>
+    <p class="note" id="pauseObj"></p>
+    <nav class="menu">
+      <button id="pResume" class="primary">Resume</button>
+      <button id="pRestart">Restart mission</button>
+      <button id="pControls">Controls</button>
+      <button id="pSettings">Settings</button>
+      <button id="pQuit">Abandon mission</button>
+    </nav>
+  </div>
+</section>
+
+<!-- Result -->
+<section id="result" class="screen">
+  <div class="card wide">
+    <p class="kicker" id="rKicker">Mission 01</p>
+    <h2 id="rTitle">Mission complete</h2>
+    <p id="rReason" class="reason"></p>
+    <div id="rStats" class="stats"></div>
+    <div id="rText" class="debrief"></div>
+    <div class="row"><button id="rMenu">Main menu</button><button id="rRetry">Retry</button><button id="rNext" class="primary">Next mission</button></div>
+  </div>
+</section>
+
+<!-- Ending -->
+<section id="ending" class="screen">
+  <div class="card story-card">
+    <p class="kicker">Ending</p>
+    <h2 id="eTitle"></h2>
+    <div id="eText"></div>
+    <p class="note" id="eFound"></p>
+    <div class="row"><button id="eMenu" class="primary">Return to menu</button></div>
+  </div>
+</section>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
