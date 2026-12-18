@@ -31,13 +31,17 @@ const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 9000);
 
 // ---------------------------------------------------------------- save data
 const SAVE_KEY = 'longshadow.save.v1';
-const save = { unlocked: 1, endings: [], best: {}, settings: { difficulty: 'standard', sens: 1, vol: 0.8, bulletCam: true, invert: false, voice: false } };
+const save = { ver: 2, unlocked: 1, endings: [], best: {}, settings: { difficulty: 'recruit', sens: 1, vol: 0.8, bulletCam: true, invert: false, voice: false } };
 function loadSave(d) {
   if (!d || typeof d !== 'object') return;
   if (Number.isInteger(d.unlocked)) save.unlocked = clamp(d.unlocked, 1, MISSIONS.length);
   if (Array.isArray(d.endings)) save.endings = d.endings.filter(e => ENDINGS[e]);
   if (d.best && typeof d.best === 'object') save.best = d.best;
   if (d.settings && typeof d.settings === 'object') Object.assign(save.settings, d.settings);
+  // Version 1 saves defaulted to the old Standard; move them to the new, friendlier default once.
+  if (!d.ver && save.settings.difficulty === 'standard') save.settings.difficulty = 'recruit';
+  if (!['recruit', 'standard', 'realistic'].includes(save.settings.difficulty)) save.settings.difficulty = 'recruit';
+  save.ver = 2;
 }
 try { loadSave(JSON.parse(localStorage.getItem(SAVE_KEY) || 'null')); } catch (e) { /* storage unavailable */ }
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* storage unavailable */ } }
@@ -51,7 +55,8 @@ const S = {
   recoil: 0, recoilV: 0, recoilYaw: 0, health: 100, nv: false, range: null,
   wind: { x: 0, z: 0 }, windSpeed: 0, windDir: 0, windBase: { dir: 90, speed: 2, gust: 0.5 },
   timer: null, ended: false, endIn: 0, cam: null, stats: {}, objectives: [], menuT: 0,
-  breathKey: false, touchBreath: false, lastCall: '', hudT: 0, witnessT: 0
+  breathKey: false, touchBreath: false, lastCall: '', hudT: 0, witnessT: 0,
+  score: 0, chain: 0, lastKillT: -99, pred: null, predT: 0, autoRange: null
 };
 let G = null;
 
@@ -101,6 +106,7 @@ function distPointSeg(px, py, pz, a, b) {
   return Math.hypot(a.x + dx * t - px, a.y + dy * t - py, a.z + dz * t - pz);
 }
 const real = () => save.settings.difficulty === 'realistic';
+const recruit = () => save.settings.difficulty === 'recruit';
 
 function updateWind(t) {
   const wb = S.windBase;
@@ -121,7 +127,7 @@ function applyCamera() {
 // ---------------------------------------------------------------- the G api missions script against
 function makeG(m) {
   const g = {
-    mission: m, flags: {}, result: {}, stats: S.stats, world: S.world, player: S.eye, nv: false, teamPos: null,
+    mission: m, flags: {}, result: {}, stats: S.stats, world: S.world, player: S.eye, nv: false, teamPos: null, assist: !real(), recruit: recruit(),
     get time() { return S.time; }, get timer() { return S.timer; }, get actors() { return S.actors; },
     say: (who, text, gap = 0) => H.say(who, text, gap),
     hint: (t, d) => H.hint(t, d),
@@ -146,6 +152,7 @@ function makeG(m) {
       afterDeath(a);
     },
     muzzle: a => muzzleFlash(a),
+    bonus: (pts, head, tags) => { addScore(pts); H.popup(head, pts, tags); A.hitConfirm(false, true); },
     teamFire: list => muzzleFlash(pick(list))
   };
   return g;
@@ -176,13 +183,14 @@ function buildMission(i) {
   W.scene.add(camera); W.scene.add(bulletMesh);
   S.actors = []; S.bullets = []; S.sched = [];
   S.rifle = B.RIFLES[m.rifle];
-  S.ammo = S.rifle.mag; S.mags = S.rifle.mags; S.zero = m.zero; S.mag = Math.min(S.rifle.magMax, 10);
+  S.ammo = S.rifle.mag; S.mags = S.rifle.mags; S.zero = !real() && m.assistZero ? m.assistZero : m.zero; S.mag = Math.min(S.rifle.magMax, 10);
   S.scoped = false; S.cycleT = 0; S.reloadT = 0; S.breath = 1; S.holding = false; S.gasp = 0; S.hr = 72; S.health = 100;
-  S.recoil = 0; S.recoilV = 0; S.sway = { x: 0, y: 0 }; S.time = 0; S.ended = false; S.cam = null; S.range = null; S.lastCall = '';
+  S.recoil = 0; S.recoilV = 0; S.sway = { x: 0, y: 0 }; S.time = 0; S.lastHurt = -99; S.ended = false; S.cam = null; S.range = null; S.lastCall = '';
   S.windBase = { ...m.wind }; updateWind(0);
   const p = m.player;
   S.eye.set(p.x, W.heightAt(p.x, p.z) + 0.45, p.z); S.yaw = p.yaw; S.pitch = p.pitch;
   S.stats = { shots: 0, hits: 0, kills: 0, heads: 0, longest: 0, civs: 0, hitsTaken: 0 };
+  S.score = 0; S.chain = 0; S.lastKillT = -99; S.pred = null; S.autoRange = null; H.setScore(0);
   S.objectives = m.objectives.map(o => ({ ...o }));
   G = makeG(m);
   m.spawn(G);
@@ -246,7 +254,12 @@ function showResult() {
   const mins = Math.floor(S.time / 60), secs = Math.floor(S.time % 60);
   let stars = 1;
   if (ok) { stars = 1 + (acc >= 60 ? 1 : 0) + (acc >= 85 && st.hitsTaken === 0 ? 1 : 0); }
+  const bonus = ok ? 500 + acc * 5 + Math.max(0, Math.round(S.health)) * 2 : 0;
+  const total = Math.round(S.score + bonus);
+  const prevBest = save.best[m.id]?.score || 0;
   const cells = [
+    [total.toLocaleString('en'), ok ? `Score (incl. ${bonus.toLocaleString('en')} mission bonus)` : 'Score'],
+    [total > prevBest && ok ? 'New best!' : prevBest ? prevBest.toLocaleString('en') : '—', 'Best score'],
     [`${mins}:${String(secs).padStart(2, '0')}`, 'Time'], [st.shots, 'Shots fired'], [`${acc}%`, 'Accuracy'],
     [m.id === 'm1' ? st.hits : st.kills, m.id === 'm1' ? 'Plates rung' : 'Targets down'], [st.heads, 'Headshots'],
     [st.longest ? Math.round(st.longest) + ' m' : '—', 'Longest hit'], [ok ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : '—', 'Rating']
@@ -257,8 +270,8 @@ function showResult() {
   const next = $('rNext');
   if (ok) {
     save.unlocked = Math.max(save.unlocked, Math.min(MISSIONS.length, S.mi + 2));
-    const prev = save.best[m.id];
-    if (!prev || stars > prev.stars) save.best[m.id] = { stars, acc };
+    const prev = save.best[m.id] || {};
+    save.best[m.id] = { stars: Math.max(stars, prev.stars || 0), acc: Math.max(acc, prev.acc || 0), score: Math.max(total, prev.score || 0) };
     if (m.final) {
       const e = G.result.ending || 'none';
       if (!save.endings.includes(e)) save.endings.push(e);
@@ -284,10 +297,11 @@ function showEnding() {
 function setScope(on, silent) {
   if (on === S.scoped && !silent) return;
   S.scoped = on;
+  $('hud').classList.toggle('scoped', on);
   rifleModel.visible = !on;
   H.scopeVisible(on);
   if (!silent) { A.zoomTick(); H.fade(true); setTimeout(() => H.fade(false), 90); }
-  if (!on) S.holding = false;
+  if (!on) { S.holding = false; S.pred = null; S.autoRange = null; }
 }
 function toggleScope() { if (!S.cam) setScope(!S.scoped); }
 function zoom(dir) {
@@ -427,12 +441,49 @@ function collide(b) {
   else impact(pt, best.kind, b, dist);
 }
 
+function addScore(n) { S.score = Math.max(0, S.score + n); H.setScore(S.score, n > 0); }
+
+// Points for a hit, shown big under the crosshair.
+function award(a, part, dist, moving, unaware) {
+  if (a.kind === 'civ' || a.kind === 'friendly') {
+    addScore(-500); S.chain = 0;
+    H.popup(a.kind === 'civ' ? 'CIVILIAN HIT' : 'FRIENDLY FIRE', -500, '', true);
+    return;
+  }
+  const tags = [];
+  let pts = 100, head = 'KILL';
+  if (part === 'head') { pts += 100; head = 'HEADSHOT'; }
+  if (a.key) { pts += 250; head = part === 'head' ? 'TARGET · HEADSHOT' : 'TARGET DOWN'; }
+  if (dist >= 300) { const b = Math.round((dist - 200) / 10) * 5; pts += b; tags.push(`Long shot ${Math.round(dist)} m +${b}`); }
+  else tags.push(`${Math.round(dist)} m`);
+  if (moving) { pts += 75; tags.push('Moving +75'); }
+  if (unaware) { pts += 50; tags.push('Unaware +50'); }
+  S.chain = S.time - S.lastKillT < 6 ? S.chain + 1 : 1;
+  S.lastKillT = S.time;
+  if (S.chain >= 2) {
+    const b = 100 * (S.chain - 1); pts += b;
+    if (part === 'head') tags.unshift('Headshot +100');
+    head = S.chain === 2 ? 'DOUBLE KILL' : S.chain === 3 ? 'TRIPLE KILL' : 'MULTI KILL ×' + S.chain;
+    tags.push(`Chain +${b}`);
+  }
+  addScore(pts);
+  H.popup(head, pts, tags.join('  ·  '));
+  A.hitConfirm(true, part === 'head' || a.key || S.chain >= 2);
+}
+
 function hitActor(a, part, pt, b, dist) {
   S.stats.hits++;
+  H.hitMark(a.kind !== 'plate');
   if (a.kind === 'plate') {
     A.impact(dist, 'steel');
+    if (!a.hit) {
+      const clean = S.stats.hits === S.stats.shots;
+      const pts = 50 + Math.round(dist / 20) * 5 + (clean ? 50 : 0) + (a.move ? 150 : 0);
+      addScore(pts);
+      H.popup(a.move ? 'MOVING STEEL' : 'STEEL', pts, `${Math.round(dist)} m` + (a.move ? '  ·  Moving +150' : '') + (clean ? '  ·  Every round on target +50' : ''));
+      A.hitConfirm(false, dist > 800);
+    }
     S.world.puff(pt, 0xd8d0c0, 4, 0.3, 0.6, 0.6, 0.2);
-    H.shotInfo(`Steel · ${Math.round(dist)} m · ${b.t.toFixed(2)} s`, true);
     S.stats.longest = Math.max(S.stats.longest, dist);
     S.mission.onPlate?.(a, G);
     a.ring();
@@ -440,13 +491,13 @@ function hitActor(a, part, pt, b, dist) {
   }
   A.impact(dist, 'flesh');
   S.world.puff(pt, 0x5a1812, 4, 0.3, 0.7, 0.6, 0.3, 1.0);
+  const moving = a.speed > 0.6, unaware = ['idle', 'patrol', 'scripted', 'walkto', 'follow'].includes(a.state) && a.kind !== 'vip' && a.role !== 'attacker';
   a.kill(b.vel.clone().normalize(), part);
+  award(a, part, dist, moving, unaware);
   S.stats.kills++;
   if (part === 'head') S.stats.heads++;
   if (a.kind !== 'civ' && a.kind !== 'friendly') S.stats.longest = Math.max(S.stats.longest, dist);
   if (a.kind === 'civ') S.stats.civs++;
-  const label = part === 'head' ? 'Headshot' : part === 'legs' ? 'Leg hit, down' : 'Body hit';
-  H.shotInfo(`${label} · ${Math.round(dist)} m · ${b.t.toFixed(2)} s`, true);
   afterDeath(a);
   S.mission.onKill?.(a, { part, dist }, G);
 }
@@ -527,8 +578,10 @@ function spotterMiss(b, pt) {
 
 // ---------------------------------------------------------------- bullet camera
 function maybeBulletCam(b, pos, dir) {
-  const cands = S.actors.filter(a => a.alive && !a.hidden && a.kind !== 'plate' && a.kind !== 'civ' && a.kind !== 'friendly' && (a.key || Math.random() < 0.3));
+  const cands = S.actors.filter(a => a.alive && !a.hidden && (a.kind === 'enemy' || a.kind === 'vip'));
   if (!cands.length) return;
+  const enemiesLeft = cands.filter(a => a.kind === 'enemy').length;
+  const lucky = Math.random() < 0.5;
   const sim = { pos: pos.clone(), prev: pos.clone(), vel: dir.clone().multiplyScalar(S.rifle.v0), k: S.rifle.k, t: 0 };
   const off = new THREE.Vector3();
   for (let i = 0; i < 3500; i++) {
@@ -537,9 +590,13 @@ function maybeBulletCam(b, pos, dir) {
     if (i % 2 === 0 && S.world.segSolids(sim.prev, sim.pos)) return;
     for (const a of cands) {
       off.copy(a.vel).multiplyScalar(sim.t);
-      if (a.hitTest(sim.prev, sim.pos, off)) {
-        if (sim.pos.distanceTo(pos) < 280) return;
+      const h = a.hitTest(sim.prev, sim.pos, off);
+      if (h) {
+        const d = sim.pos.distanceTo(pos);
+        const last = a.kind === 'enemy' && enemiesLeft === 1;
+        if (d < 200 || !(a.key || h.part === 'head' || last || (d >= 450 && lucky))) return;
         S.cam = { b, target: a, flight: sim.t, hold: 0, lastPos: new THREE.Vector3(), lastLook: new THREE.Vector3() };
+        A.slowmo();
         H.letterbox(true); H.scopeVisible(false); rifleModel.visible = false; bulletMesh.visible = true;
         document.getElementById('hud').classList.add('cine');
         return;
@@ -549,14 +606,14 @@ function maybeBulletCam(b, pos, dir) {
 }
 function camTimeScale(rdt) {
   const c = S.cam, b = c.b;
-  if (!b.alive) { c.hold += rdt; if (c.hold > 2.2) exitCam(); return 0.3; }
+  if (!b.alive) { c.hold += rdt; if (c.hold > 2.6) exitCam(); return 0.3; }
   const tgt = c.target.aimPoint(new THREE.Vector3());
   const rem = b.pos.distanceTo(tgt);
   if (b.t < 0.05) return 0.07;
   if (rem < 25) return 0.03;
   return clamp(c.flight / 1.4, 0.25, 1.4);
 }
-function applyCamCamera() {
+function applyCamCamera(rdt) {
   const c = S.cam, b = c.b;
   if (b.alive) {
     const vd = b.vel.clone().normalize();
@@ -568,9 +625,17 @@ function applyCamCamera() {
     bulletMesh.position.copy(b.pos);
     bulletMesh.lookAt(b.pos.clone().sub(vd));
   } else {
-    camera.position.copy(c.lastPos);
-    const t = c.target.aimPoint(new THREE.Vector3());
-    c.lastLook.lerp(t, 0.1);
+    // after impact: drift round the target in slow motion
+    if (!c.orbit) {
+      const ctr = c.target.aimPoint(new THREE.Vector3()), off = c.lastPos.clone().sub(ctr);
+      c.orbit = { ctr, a: Math.atan2(off.x, off.z), r: Math.max(1, Math.hypot(off.x, off.z)), y: off.y };
+    }
+    const o = c.orbit;
+    o.a += rdt * 0.45; o.r = lerp(o.r, 4.2, Math.min(1, rdt * 1.4)); o.y = lerp(o.y, 0.6, Math.min(1, rdt * 1.4));
+    camera.position.set(o.ctr.x + Math.sin(o.a) * o.r, o.ctr.y + o.y, o.ctr.z + Math.cos(o.a) * o.r);
+    const gy = S.world.heightAt(camera.position.x, camera.position.z) + 0.4;
+    if (camera.position.y < gy) camera.position.y = gy;
+    c.lastLook.lerp(o.ctr.clone().setY(o.ctr.y - 0.5), 0.12);
     camera.lookAt(c.lastLook);
     bulletMesh.visible = false;
   }
@@ -590,7 +655,7 @@ function updateShooter(dt) {
   const wantHold = (S.breathKey || S.touchBreath) && S.scoped;
   if (wantHold && !S.holding && S.breath > 0.2 && S.gasp <= 0) { S.holding = true; S.holdT = 0; }
   if (!wantHold) S.holding = false;
-  let amp = 0.00105 * (r ? 1.35 : 1) * Math.pow(S.hr / 70, 1.5);
+  let amp = 0.00105 * (r ? 1.35 : recruit() ? 0.7 : 1) * Math.pow(S.hr / 70, 1.5);
   if (S.holding) {
     S.holdT += dt; S.breath -= dt / 8;
     amp *= S.holdT < 0.7 ? lerp(1, 0.13, S.holdT / 0.7) : S.holdT < 5 ? 0.13 : lerp(0.13, 1.6, clamp((S.holdT - 5) / 3, 0, 1));
@@ -615,6 +680,8 @@ function updateShooter(dt) {
 // Enemies who are alert and have time to find you shoot back.
 function updateCombat(dt) {
   if (!S.mission.shootBack || S.ended) return;
+  // off Realistic, wounds settle if you go a few seconds without being hit
+  if (!real() && S.health < 100 && S.health > 0 && S.time - (S.lastHurt ?? -99) > 6) S.health = Math.min(100, S.health + dt * 5);
   for (const a of S.actors) {
     if (!a.alive || a.kind !== 'enemy' || a.state !== 'alert' || !a.aiming || !a.shootBack) continue;
     a.fireT = (a.fireT ?? 1.5 + Math.random() * 2) - dt;
@@ -628,9 +695,9 @@ function updateCombat(dt) {
     const p = located ? Math.min(0.3, 0.03 + 0.035 * a.shots) : 0.01;
     schedule(d / 760, () => {
       if (S.ended || !a.alive) return;
-      if (Math.random() < p) {
-        const dmg = 18 + Math.random() * 14;
-        S.health -= dmg; S.stats.hitsTaken++;
+      if (Math.random() < p * (recruit() ? 0.7 : 1)) {
+        const dmg = (18 + Math.random() * 14) * (recruit() ? 0.6 : real() ? 1 : 0.85);
+        S.health -= dmg; S.stats.hitsTaken++; S.lastHurt = S.time;
         H.damage(); A.crack(); S.hr = Math.min(160, S.hr + 22); S.recoilV += 0.5;
         if (S.health <= 0) G.fail('Wren was hit. Finch drags you off the ridge, and the checkpoint stays in Black Ridge hands.', 2);
         else H.say('FINCH', S.health < 45 ? 'You\'re bleeding badly, Wren! Finish this!' : 'You\'re hit! Stay down, keep shooting!');
@@ -645,25 +712,103 @@ function updateCombat(dt) {
   }
 }
 
+// ---------------------------------------------------------------- ranging
+// First thing a ray from o along d meets: { d: distance, actor } or null.
+const _p0 = new THREE.Vector3(), _p1 = new THREE.Vector3(), _pt = new THREE.Vector3();
+function rangeAlong(o, d, max = 3200) {
+  for (let s = 3; s < max; s += 3) {
+    _p0.copy(o).addScaledVector(d, s - 3); _p1.copy(o).addScaledVector(d, s);
+    let t = null, actor = null;
+    if (_p1.y < S.world.heightAt(_p1.x, _p1.z)) {
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 10; i++) { const m = (lo + hi) / 2; _pt.lerpVectors(_p0, _p1, m); if (_pt.y < S.world.heightAt(_pt.x, _pt.z)) hi = m; else lo = m; }
+      t = hi;
+    }
+    const sh = S.world.segSolids(_p0, _p1); if (sh && (t === null || sh.t < t)) t = sh.t;
+    for (const a of S.actors) { const h = a.hitTest(_p0, _p1); if (h && (t === null || h.t < t)) { t = h.t; actor = a; } }
+    if (t !== null) return { d: s - 3 + 3 * t, actor };
+  }
+  return null;
+}
+function boreDir(out) {
+  const q = camera.quaternion;
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+  return out.set(0, 0, -1).applyQuaternion(q).applyAxisAngle(right, B.zeroAngle(S.rifle, S.zero));
+}
+
+// On Recruit and Marksman the scope shows where the round will land: the
+// bullet's real path (drop always, wind too on Recruit) traced to the first
+// thing it would strike.
+function traceSeg(p0, p1) {
+  let best = null;
+  for (const a of S.actors) { const h = a.hitTest(p0, p1); if (h && (!best || h.t < best.t)) best = { t: h.t, actor: a }; }
+  const sh = S.world.segSolids(p0, p1); if (sh && (!best || sh.t < best.t)) best = { t: sh.t };
+  const W = S.world;
+  if (p1.y < W.heightAt(p1.x, p1.z)) {
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 10; i++) { const m = (lo + hi) / 2; _pt.lerpVectors(p0, p1, m); if (_pt.y < W.heightAt(_pt.x, _pt.z)) hi = m; else lo = m; }
+    if (!best || hi < best.t) best = { t: hi };
+  }
+  const wr = W.waterRect;
+  if (wr && p0.y >= W.waterY && p1.y < W.waterY && p1.x > wr[0] && p1.x < wr[1] && p1.z > wr[2] && p1.z < wr[3]) {
+    const t = (p0.y - W.waterY) / (p0.y - p1.y); if (!best || t < best.t) best = { t };
+  }
+  return best;
+}
+function updatePredict(dt) {
+  if (!S.scoped || S.cam || real() || S.screen !== 'play') { S.pred = null; S.autoRange = null; return; }
+  if ((S.predT -= dt) > 0) return;
+  S.predT = 0.1;
+  applyCamera(); camera.updateMatrixWorld();
+  const q = camera.quaternion, o = camera.position;
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+  const sim = { pos: o.clone().addScaledVector(up, -B.SIGHT_H), prev: new THREE.Vector3(), vel: boreDir(new THREE.Vector3()).multiplyScalar(S.rifle.v0), k: S.rifle.k, t: 0 };
+  const wind = recruit() ? S.wind : { x: 0, z: 0 };
+  const from = sim.pos.clone();
+  let land = null, actor = null;
+  for (let i = 1; i <= 2400 && !land; i++) {
+    B.step(sim, wind, B.SIM_DT);
+    if (i % 4 && i !== 2400) continue;
+    const h = traceSeg(from, sim.pos);
+    if (h) { land = from.clone().lerp(sim.pos, h.t); actor = h.actor; }
+    from.copy(sim.pos);
+  }
+  if (!land) { S.pred = null; S.autoRange = null; return; }
+  S.autoRange = land.distanceTo(o);
+  const loc = land.sub(o).applyQuaternion(q.clone().invert());
+  const hostile = actor && actor.alive && (actor.kind === 'enemy' || actor.kind === 'vip' || (actor.kind === 'plate' && !actor.hit));
+  S.pred = { ax: Math.atan2(loc.x, -loc.z), ay: Math.atan2(loc.y, -loc.z), onTarget: !!hostile };
+}
+
+// Finch's markers over everyone he has called out.
+const _mv = new THREE.Vector3();
+function updateMarks() {
+  if (S.screen !== 'play' || S.cam || real() || !S.mission) { if (S.marksOn) { H.drawMarks(null); S.marksOn = false; } return; }
+  S.marksOn = true;
+  const w = window.innerWidth, h = window.innerHeight, list = [];
+  for (const a of S.actors) {
+    if (!a.alive || a.hidden || a.kind === 'civ') continue;
+    if (a.kind === 'plate') { if (a.hit) continue; _mv.copy(a.center); _mv.y += a.r + 0.35; }
+    else _mv.set(a.pos.x, a.pos.y + (a.pose === 'stand' ? 2.0 : 1.6), a.pos.z);
+    const d = _mv.distanceTo(S.eye);
+    _mv.project(camera);
+    if (_mv.z > 1 || Math.abs(_mv.x) > 1.05 || Math.abs(_mv.y) > 1.05) continue;
+    const st = a.state === 'alert' || a.engaging || (a.state === 'flee' && a.kind === 'vip') ? 'alert' : a.state === 'suspicious' ? 'suspicious' : '';
+    let label = '';
+    if (a.kind === 'vip') label = a.name || 'Target';
+    else if (a.kind === 'plate') label = S.scoped ? `${Math.round(d)} m` : '';
+    else if (S.scoped && a.kind === 'enemy') label = `${Math.round(d)} m`;
+    list.push({ x: (_mv.x + 1) / 2 * w, y: (1 - _mv.y) / 2 * h, kind: a.kind, label, state: a.kind === 'friendly' ? '' : st });
+  }
+  H.drawMarks(list);
+}
+
 // ---------------------------------------------------------------- spotter calls
 function laser() {
   if (S.screen !== 'play') return;
   applyCamera(); camera.updateMatrixWorld();
-  const o = camera.position.clone(), d = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-  const p0 = new THREE.Vector3(), p1 = new THREE.Vector3();
-  let res = null;
-  for (let s = 3; s < 3200 && res === null; s += 3) {
-    p0.copy(o).addScaledVector(d, s - 3); p1.copy(o).addScaledVector(d, s);
-    let t = null;
-    if (p1.y < S.world.heightAt(p1.x, p1.z)) {
-      let lo = 0, hi = 1; const pt = new THREE.Vector3();
-      for (let i = 0; i < 10; i++) { const m = (lo + hi) / 2; pt.lerpVectors(p0, p1, m); if (pt.y < S.world.heightAt(pt.x, pt.z)) hi = m; else lo = m; }
-      t = hi;
-    }
-    const sh = S.world.segSolids(p0, p1); if (sh && (t === null || sh.t < t)) t = sh.t;
-    for (const a of S.actors) { const h = a.hitTest(p0, p1); if (h && (t === null || h.t < t)) t = h.t; }
-    if (t !== null) res = s - 3 + 3 * t;
-  }
+  const hit = rangeAlong(camera.position.clone(), new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion));
+  const res = hit ? hit.d : null;
   S.range = res; A.laser();
   H.toast(res ? `Range ${Math.round(res)} m` : 'No return', 1.6);
 }
@@ -689,11 +834,27 @@ function updateHud(dt) {
   H.setWind(rel, S.windSpeed, !real(), S.lastCall || 'V: ask Finch');
   H.setCompass(-S.yaw * 180 / Math.PI);
   const st = S.reloadT > 0 ? 'Reloading…' : S.cycleT > 0 ? 'Cycling bolt' : S.ammo === 0 ? (S.mags > 0 ? 'Empty · press R' : 'Out of ammo') : S.holding ? 'Holding breath' : S.gasp > 0 ? 'Catching breath' : '';
-  H.setRifle({ name: S.rifle.short, ammo: S.ammo, mag: S.rifle.mag, reserve: S.mags, zero: S.zero, zoom: S.scoped ? S.mag.toFixed(1) + '×' : '1×', range: S.range ? Math.round(S.range) + ' m' : '—', state: st });
+  H.setRifle({ name: S.rifle.short, ammo: S.ammo, mag: S.rifle.mag, reserve: S.mags, zero: S.zero, zoom: S.scoped ? S.mag.toFixed(1) + '×' : '1×', range: S.autoRange ? Math.round(S.autoRange) + ' m' : S.range ? Math.round(S.range) + ' m' : '—', state: st });
   H.setVitals(S.hr, S.breath, S.health);
 }
 
 // ---------------------------------------------------------------- loop
+// Drop the render resolution on slow machines so aiming stays smooth.
+const perf = { t0: 0, frames: 0, ratio: Math.min(window.devicePixelRatio || 1, 1.75) };
+function adaptResolution(now) {
+  if (!perf.t0) { perf.t0 = now; perf.frames = 0; return; }
+  perf.frames++;
+  const el = now - perf.t0;
+  if (el < 2500) return;
+  const fps = perf.frames * 1000 / el;
+  perf.t0 = now; perf.frames = 0;
+  if (document.hidden || S.screen !== 'play') return;
+  let r = perf.ratio;
+  if (fps < 40 && r > 0.6) r = Math.max(0.6, r - 0.2);
+  else if (fps > 58 && r < Math.min(window.devicePixelRatio || 1, 1.75) - 0.01) r = Math.min(Math.min(window.devicePixelRatio || 1, 1.75), r + 0.1);
+  if (r !== perf.ratio) { perf.ratio = r; renderer.setPixelRatio(r); resize(); }
+}
+
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
@@ -706,6 +867,7 @@ function frame(now) {
     S.time += dt;
     updateWind(S.time);
     updateShooter(rdt);
+    updatePredict(rdt);
     if (S.timer !== null && !S.ended) {
       S.timer -= dt; H.setTimer(S.timer);
       if (S.timer <= 0) { S.timer = null; S.mission.onTimeout?.(G); }
@@ -734,11 +896,13 @@ function frame(now) {
     rifleModel.visible = false;
   }
   if (S.screen === 'play' || S.screen === 'pause') {
-    if (S.cam) applyCamCamera(); else applyCamera();
+    if (S.cam) applyCamCamera(rdt); else applyCamera();
   }
   renderer.render(S.world.scene, camera);
+  updateMarks();
+  adaptResolution(now);
   if (S.scoped && S.screen === 'play' && !S.cam) {
-    H.drawScope({ fov: THREE.MathUtils.degToRad(camera.fov), mag: S.mag, nv: S.nv, lit: !!S.mission?.nightVision && !S.nv, rangeTxt: S.range ? `${Math.round(S.range)} m` : '' });
+    H.drawScope({ fov: THREE.MathUtils.degToRad(camera.fov), mag: S.mag, nv: S.nv, lit: !!S.mission?.nightVision && !S.nv, rangeTxt: S.autoRange ? `${Math.round(S.autoRange)} m` : S.range ? `${Math.round(S.range)} m` : '', pred: S.pred });
   }
 }
 
@@ -771,6 +935,7 @@ canvas.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse') {
     if (e.button === 2) { toggleScope(); e.preventDefault(); return; }
     if (e.button !== 0) return;
+    if (S.cam) { exitCam(); return; }
     if (locked) { fire(); return; }
   }
   drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, mouse: e.pointerType === 'mouse' };
@@ -795,7 +960,8 @@ canvas.addEventListener('wheel', e => { if (S.screen === 'play') { zoom(e.deltaY
 window.addEventListener('keydown', e => {
   if (S.screen === 'pause' && (e.code === 'Escape' || e.code === 'KeyP')) { resume(); return; }
   if (S.screen !== 'play') return;
-  if (['ArrowUp', 'ArrowDown', 'Space', 'PageUp', 'PageDown'].includes(e.code)) e.preventDefault();
+  if (['ArrowUp', 'ArrowDown', 'Space', 'PageUp', 'PageDown', 'Tab'].includes(e.code)) e.preventDefault();
+  if (e.code === 'Enter' || e.code === 'Tab' || e.code === 'NumpadEnter') { H.skipRadio(); return; }
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'Space') { S.breathKey = true; return; }
   if (e.repeat) return;
   A.initAudio();
@@ -820,7 +986,7 @@ for (const btn of document.querySelectorAll('#touch button')) {
   btn.addEventListener('pointerdown', e => {
     e.preventDefault(); e.stopPropagation(); A.initAudio();
     ({
-      fire, scope: toggleScope, zoomin: () => zoom(1), zoomout: () => zoom(-1), zeroup: () => zeroAdj(1), zerodn: () => zeroAdj(-1),
+      fire: () => (S.cam ? exitCam() : fire()), scope: toggleScope, zoomin: () => zoom(1), zoomout: () => zoom(-1), zeroup: () => zeroAdj(1), zerodn: () => zeroAdj(-1),
       range: laser, reload, nv: toggleNV, pause, breath: () => { S.touchBreath = true; }
     })[t]?.();
   });
@@ -836,7 +1002,7 @@ function pause() {
   if (S.screen !== 'play' || S.ended) return;
   S.screen = 'pause'; S.breathKey = false;
   if (document.pointerLockElement) document.exitPointerLock();
-  const left = S.objectives.filter(o => !o.done && !o.optional).map(o => o.text);
+  const left = S.objectives.filter(o => !o.done && !o.optional && !o.hidden).map(o => o.text);
   $('pauseObj').textContent = left.length ? 'Objective: ' + left.join(' · ') : '';
   show('pause');
 }
@@ -896,10 +1062,10 @@ function showBriefing(i) {
   $('bTitle').textContent = m.title;
   $('bPlace').textContent = `${m.place} · ${m.time}`;
   $('bText').innerHTML = m.briefing.map(p => p.startsWith('<p') ? p : `<p>${p}</p>`).join('');
-  $('bObj').innerHTML = m.objectives.map(o => `<li class="${o.optional ? 'opt' : ''}">${esc(o.text)}</li>`).join('');
+  $('bObj').innerHTML = m.objectives.filter(o => !o.hidden).map(o => `<li class="${o.optional ? 'opt' : ''}">${esc(o.text)}</li>`).join('');
   const R = B.RIFLES[m.rifle];
   const dope = [200, 400, 600, 800, 1000, 1200, 1400].filter(r => r <= R.zeroMax).map(r => `${r} m: ${B.solution(R, 100, r).mil.toFixed(1)}`).join(' · ');
-  $('bRifle').textContent = `${R.name}. ${R.desc} Starts zeroed at ${m.zero} m. Drop below a 100 m zero, in mils: ${dope}.`;
+  $('bRifle').textContent = `${R.name}. ${R.desc} Starts zeroed at ${!real() && m.assistZero ? m.assistZero : m.zero} m. Drop below a 100 m zero, in mils: ${dope}.`;
   $('bCond').textContent = m.conditions;
   drawMap(m);
   show('briefing');
@@ -910,7 +1076,7 @@ function renderMissionList() {
   ol.innerHTML = MISSIONS.map((m, i) => {
     const locked = i >= save.unlocked;
     const best = save.best[m.id];
-    return `<li class="${locked ? 'locked' : ''}"><span class="num">${m.code}</span><div><b>${esc(m.title)}</b><small>${esc(m.place)}${best ? ' · ' + '★'.repeat(best.stars) : ''}</small></div><button data-i="${i}" ${locked ? 'disabled' : ''}>${locked ? 'Locked' : 'Brief'}</button></li>`;
+    return `<li class="${locked ? 'locked' : ''}"><span class="num">${m.code}</span><div><b>${esc(m.title)}</b><small>${esc(m.place)}${best ? ' · ' + '★'.repeat(best.stars) + (best.score ? ' · best ' + best.score.toLocaleString('en') : '') : ''}</small></div><button data-i="${i}" ${locked ? 'disabled' : ''}>${locked ? 'Locked' : 'Brief'}</button></li>`;
   }).join('');
   for (const b of ol.querySelectorAll('button[data-i]')) b.onclick = () => showBriefing(+b.dataset.i);
 }
@@ -937,7 +1103,9 @@ function bindUI() {
   $('setDiff').value = st.difficulty; $('setSens').value = st.sens; $('sensOut').textContent = (+st.sens).toFixed(1);
   $('setVol').value = Math.round(st.vol * 100); $('volOut').textContent = Math.round(st.vol * 100);
   $('setCam').checked = st.bulletCam; $('setInv').checked = st.invert; $('setVoice').checked = st.voice;
-  $('setDiff').onchange = e => { st.difficulty = e.target.value; persist(); };
+  $('setDiff').onchange = e => { st.difficulty = e.target.value; $('bDiff').value = st.difficulty; persist(); };
+  $('bDiff').value = st.difficulty;
+  $('bDiff').onchange = e => { st.difficulty = e.target.value; $('setDiff').value = st.difficulty; persist(); };
   $('setSens').oninput = e => { st.sens = +e.target.value; $('sensOut').textContent = st.sens.toFixed(1); persist(); };
   $('setVol').oninput = e => { st.vol = +e.target.value / 100; $('volOut').textContent = e.target.value; A.setVolume(st.vol); persist(); };
   $('setCam').onchange = e => { st.bulletCam = e.target.checked; persist(); };

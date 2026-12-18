@@ -14,6 +14,7 @@
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:16px/1.5 var(--body)}
 canvas#gl{position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none}
+canvas#marks{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none}
 canvas#scope{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;display:none}
 #nvfx{position:fixed;inset:0;pointer-events:none;display:none;mix-blend-mode:multiply;background:radial-gradient(circle at 50% 50%,#9dff8a 0,#4fbf45 60%,#1b4a1a 100%)}
 #nvfx.on{display:block}
@@ -126,6 +127,8 @@ output{color:var(--accent);margin-left:6px}
 #rstate{margin-top:6px;color:var(--accent);font-size:16px;min-height:20px}
 #radio{position:absolute;left:50%;bottom:12vh;transform:translateX(-50%);max-width:min(720px,86vw);background:rgba(8,10,9,.72);padding:10px 16px;border-radius:3px;font:500 18px/1.4 var(--body);opacity:0;transition:opacity .25s;text-align:left}
 #radio.show{opacity:1}
+#hud.scoped #radio{bottom:auto;top:62px;max-width:min(520px,38vw);font-size:16px;background:rgba(8,10,9,.6)}
+@media(max-width:900px){#hud.scoped #radio{top:auto;bottom:12vh;max-width:min(720px,86vw)}}
 #rwho{font-family:var(--title);color:var(--accent);margin-right:8px;font-size:19px}
 #toast{position:absolute;left:50%;top:22vh;transform:translateX(-50%);font-size:24px;font-weight:700;opacity:0;transition:opacity .3s;text-align:center;white-space:nowrap}
 #toast.show{opacity:1}
@@ -135,7 +138,7 @@ output{color:var(--accent);margin-left:6px}
 #dot{position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:rgba(255,255,255,.7);border-radius:50%}
 #dmg{position:absolute;inset:0;background:radial-gradient(circle,transparent 40%,rgba(160,0,0,.75) 100%);opacity:0;transition:opacity .6s}
 #flash{position:absolute;inset:0;background:#fff;opacity:0}
-#hud.cine>:not(#letterbox):not(#radio):not(#shotinfo){opacity:0;transition:opacity .2s}
+#hud.cine>:not(#letterbox):not(#radio):not(#shotinfo):not(#popup):not(#score){opacity:0;transition:opacity .2s}
 #letterbox i{position:absolute;left:0;right:0;height:0;background:#000;transition:height .3s}
 #letterbox i:first-child{top:0}
 #letterbox i:last-child{bottom:0}
@@ -150,7 +153,26 @@ output{color:var(--accent);margin-left:6px}
 #touch button.fire{background:rgba(224,81,47,.75)}
 body.touch #vitals{bottom:140px}
 body.touch #rifle{bottom:140px}
+#score{position:absolute;left:50%;top:14px;transform:translateX(-50%);display:flex;gap:8px;align-items:baseline;background:rgba(10,13,12,.55);padding:6px 16px;border-radius:2px}
+#score span{font:500 13px var(--body);color:var(--dim);text-transform:uppercase;letter-spacing:.08em}
+#score b{font-size:26px;font-variant-numeric:tabular-nums;min-width:3ch;text-align:right}
+#score.bump b{animation:bump .35s ease-out}
+@keyframes bump{0%{transform:scale(1.35);color:#ffcf5a}100%{transform:scale(1)}}
+#hitmark{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;opacity:0;--c:#fff}
+#hitmark::before,#hitmark::after{content:'';position:absolute;left:50%;top:0;width:3px;height:100%;margin-left:-1.5px;background:linear-gradient(var(--c) 0 32%,transparent 32% 68%,var(--c) 68%);transform:rotate(45deg)}
+#hitmark::after{transform:rotate(-45deg)}
+#hitmark.on{animation:hit .45s ease-out}
+#hitmark.kill{--c:#ff4a2a}
+@keyframes hit{0%{opacity:1;transform:scale(1.5)}25%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
+#popup{position:absolute;left:50%;top:calc(50% + 70px);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;opacity:0;white-space:nowrap}
+#popup.on{animation:pop 2.4s ease-out forwards}
+#popHead{font-size:34px;letter-spacing:.04em;color:#fff}
+#popPts{font-size:28px;font-weight:700;color:#ffcf5a}
+#popup.bad #popHead,#popup.bad #popPts{color:#ff5a3a}
+#popTags{font:600 15px var(--body);color:#e8e2d2;margin-top:2px}
+@keyframes pop{0%{opacity:0;transform:translateX(-50%) scale(1.6)}8%{opacity:1;transform:translateX(-50%) scale(1)}75%{opacity:1}100%{opacity:0;transform:translateX(-50%) translateY(-14px)}}
 @media(max-width:640px){
+  #score{top:auto;bottom:calc(26vh + 60px)}#popHead{font-size:24px}#popPts{font-size:20px}
   #obj{max-width:58vw;padding:8px 10px}#mtitle{font-size:16px}#objlist{font-size:13px}#timer{font-size:20px}
   #windbox{padding:6px 8px}#windarrow{width:28px;height:28px}#windtxt{font-size:16px}
   #vitals{width:140px}#rifle{width:170px}.rgrid b{font-size:15px}

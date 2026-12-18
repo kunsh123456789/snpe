@@ -359,7 +359,7 @@ export class Actor {
 
 // Steel plate on a post. Rings and swings when hit.
 export class Plate {
-  constructor(W, { x, z, r = 0.3, label, id }) {
+  constructor(W, { x, z, r = 0.3, label, id, move }) {
     this.W = W; this.kind = 'plate'; this.id = id; this.alive = true; this.hit = false; this.r = r; this.label = label;
     const y = W.heightAt(x, z);
     this.pos = new THREE.Vector3(x, y, z);
@@ -374,6 +374,9 @@ export class Plate {
     this.center = new THREE.Vector3(x, y + 1.3 - r, z);
     this.sw = 0; this.swv = 0;
     this.speed = 0; this.vel = new THREE.Vector3(); this.heading = 0; this.pose = 'stand';
+    // a target sled running side to side on a rail
+    this.move = move || null; this.x0 = x; this.mt = 0;
+    if (move) W.box(move.amp * 2 + 3, 0.12, 0.3, 0x6a6258, x, y + 0.06, z + 0.4);
   }
   aimPoint(out = new THREE.Vector3()) { return out.copy(this.center); }
   hitTest(p0, p1) {
@@ -390,6 +393,13 @@ export class Plate {
     this.disc.material = this.W.mat(0xff6a3d);
   }
   update(dt) {
+    if (this.move) {
+      this.mt += dt;
+      const w = Math.PI * 2 / this.move.period;
+      const x = this.x0 + this.move.amp * Math.sin(this.mt * w);
+      this.vel.x = this.move.amp * w * Math.cos(this.mt * w); this.speed = Math.abs(this.vel.x);
+      this.root.position.x = x; this.center.x = x; this.pos.x = x;
+    }
     this.swv += (-30 * this.sw - 1.5 * this.swv) * dt;
     this.sw += this.swv * dt;
     this.swing.rotation.x = -this.sw * 0.5;

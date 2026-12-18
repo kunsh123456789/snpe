@@ -8,11 +8,24 @@ command, and the final shot decides which of four endings you get.
 
 | # | Mission | Setting | What it asks of you |
 |---|---------|---------|---------------------|
-| 01 | Cold Bore | Dawn qualification range | Steel plates at 200, 400, 600 and 900 m; learn to range, dial and hold for wind |
-| 02 | Dravik Pass | Mountain checkpoint, ~480 m | Five militia with a suppressed rifle before a convoy arrives; stop the radio operator |
+| 01 | Cold Bore | Dawn qualification range | Steel plates at 200, 400, 600 and 900 m, plus a bonus sled running across the lane |
+| 02 | Dravik Pass | Mountain checkpoint, ~480 m | Five militia with a suppressed rifle; stop the radio operator; then a truck of reinforcements arrives and shoots back |
 | 03 | Market Day | Crowded town square, ~570 m | Identify the courier among civilians and red-scarf decoys; no civilian casualties |
 | 04 | Blackwater | Night, rain, gusting wind | Overwatch for Team Saber with night vision; attackers set up on firing positions |
 | 05 | Long Shadow | Dam crest at 1,400 m, dusk | Two targets, one choice; your shots decide the ending |
+
+## Difficulty and scoring
+
+- **Recruit** (default): an orange diamond in the scope marks exactly where the bullet will land,
+  traced along its real flight path with drop and wind. Finch marks enemies, targets and friendlies,
+  your aim is steadier, and wounds heal if you go a few seconds without being hit.
+- **Marksman**: the diamond shows drop only, so you hold for the wind yourself. Markers stay on.
+- **Realistic**: no aids. Laser the range, dial your zero and read the wind from the flags.
+
+Every hit scores points under the crosshair: headshots, long shots, moving targets, unaware targets
+and quick chains of kills all add bonuses, and each mission keeps your best score. Headshots, key
+targets, the last enemy standing and some long shots play out in a slow-motion bullet camera (click
+to skip).
 
 ## Realism
 
@@ -44,6 +57,7 @@ command, and the final shot decides which of four endings you get.
 | Ask Finch for a wind call | V |
 | Reload | R |
 | Night vision | N (mission 04) |
+| Skip a radio line | Enter or Tab |
 | Pause | Esc or P |
 
 Touch screens get on-screen buttons and drag-to-look.

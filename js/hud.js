@@ -2,18 +2,55 @@
 const $ = id => document.getElementById(id);
 const sc = $('scope');
 const g2 = sc.getContext('2d');
+const mk = $('marks');
+const gm = mk.getContext('2d');
 let dpr = 1, W = 0, H = 0;
 
 export function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
   W = window.innerWidth; H = window.innerHeight;
   sc.width = Math.round(W * dpr); sc.height = Math.round(H * dpr);
+  mk.width = sc.width; mk.height = sc.height;
+}
+
+// Markers Finch has called out. Each item: { x, y } in pixels, kind, label, state.
+const COL = { enemy: '#ff4a2a', vip: '#ffcf5a', friendly: '#6fb3ff', plate: '#ffffff' };
+export function drawMarks(list) {
+  const c = gm;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, W, H);
+  if (!list) return;
+  c.lineJoin = 'round';
+  const taken = [];
+  for (const m of list) {
+    const col = COL[m.kind] || '#fff';
+    const s = m.kind === 'friendly' ? 5 : m.kind === 'vip' ? 8 : 7;
+    const y = m.y - 6;
+    c.strokeStyle = 'rgba(0,0,0,.75)'; c.lineWidth = 3;
+    c.fillStyle = col;
+    c.beginPath();
+    if (m.kind === 'friendly') { c.moveTo(m.x, y - s); c.lineTo(m.x + s, y); c.lineTo(m.x, y + s); c.lineTo(m.x - s, y); }
+    else if (m.kind === 'plate') { c.arc(m.x, y, 5, 0, Math.PI * 2); }
+    else { c.moveTo(m.x - s, y - s * 1.3); c.lineTo(m.x + s, y - s * 1.3); c.lineTo(m.x, y); }
+    c.closePath(); c.stroke();
+    if (m.kind === 'plate') { c.strokeStyle = col; c.lineWidth = 2; c.stroke(); } else c.fill();
+    c.font = '700 13px Barlow Condensed, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'bottom';
+    // labels that would collide with one already drawn are left off
+    const crowded = taken.some(t => Math.abs(t.x - m.x) < 58 && Math.abs(t.y - m.y) < 18);
+    const lab = (m.state === 'alert' ? '!' : m.state === 'suspicious' ? '?' : '') + (crowded || !m.label ? '' : (m.state ? ' ' : '') + m.label);
+    if (!crowded && m.label) taken.push(m);
+    if (lab) {
+      c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.8)'; c.strokeText(lab, m.x, y - s * 1.4 - 2);
+      c.fillStyle = m.state === 'alert' ? '#ff4a2a' : m.state === 'suspicious' ? '#ffcf5a' : col;
+      c.fillText(lab, m.x, y - s * 1.4 - 2);
+    }
+  }
 }
 
 export function scopeVisible(on) { sc.style.display = on ? 'block' : 'none'; $('dot').style.display = on ? 'none' : 'block'; }
 
 // First-focal-plane mil reticle: marks stay true at every magnification.
-export function drawScope({ fov, mag, nv, lit, rangeTxt }) {
+export function drawScope({ fov, mag, nv, lit, rangeTxt, pred }) {
   const c = g2;
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, W, H);
@@ -63,11 +100,24 @@ export function drawScope({ fov, mag, nv, lit, rangeTxt }) {
   }
   // centre aiming dot when illuminated
   if (lit) { c.beginPath(); c.arc(cx, cy, 1.6, 0, Math.PI * 2); c.fill(); }
+  // predicted point of impact for whatever the diamond covers
+  if (pred) {
+    const px = cx + pred.ax * 1000 * ppm, py = cy - pred.ay * 1000 * ppm;
+    if (Math.hypot(px - cx, py - cy) < R * 0.95) {
+      const s = 6;
+      c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.7)';
+      c.beginPath(); c.moveTo(px, py - s); c.lineTo(px + s, py); c.lineTo(px, py + s); c.lineTo(px - s, py); c.closePath(); c.stroke();
+      c.lineWidth = 1.6; c.strokeStyle = pred.onTarget ? '#ff4a2a' : '#ff9a2a';
+      c.stroke();
+      if (pred.onTarget) { c.fillStyle = 'rgba(255,74,42,.55)'; c.fill(); }
+      c.beginPath(); c.arc(px, py, 1.3, 0, Math.PI * 2); c.fillStyle = '#ff9a2a'; c.fill();
+    }
+  }
   // readouts inside the eyepiece
   c.fillStyle = nv ? 'rgba(190,255,180,.9)' : 'rgba(255,255,255,.88)';
   c.font = '600 15px Barlow Condensed, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
   c.fillText(mag.toFixed(1) + '×', cx, cy + R * 0.88);
-  if (rangeTxt) c.fillText(rangeTxt, cx, cy - R * 0.84);
+  if (rangeTxt) c.fillText(rangeTxt, cx, cy - R * 0.72);
 }
 
 // ---------- readouts ----------
@@ -77,6 +127,7 @@ export function setObjectives(list) {
   const ul = $('objlist');
   ul.textContent = '';
   for (const o of list) {
+    if (o.hidden) continue;
     const li = document.createElement('li');
     li.textContent = o.text + (o.count ? ` (${o.n || 0}/${o.count})` : '');
     if (o.done) li.className = 'done'; else if (o.failed) li.className = 'failed'; else if (o.optional) li.className = 'opt';
@@ -119,6 +170,20 @@ export function setVitals(hr, breath, health) {
 }
 
 let toastT = 0, shotT = 0, hintT = 0;
+const restart = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
+export function setScore(n, bump) {
+  $('scoreval').textContent = Math.round(n).toLocaleString('en');
+  if (bump) restart($('score'), 'bump');
+}
+export function hitMark(kill) { const el = $('hitmark'); el.classList.toggle('kill', !!kill); restart(el, 'on'); }
+export function popup(head, pts, tags, bad) {
+  const el = $('popup');
+  $('popHead').textContent = head;
+  $('popPts').textContent = pts ? (pts > 0 ? '+' : '−') + Math.abs(pts).toLocaleString('en') : '';
+  $('popTags').textContent = tags || '';
+  el.classList.toggle('bad', !!bad);
+  restart(el, 'on');
+}
 export function toast(msg, dur = 2.2) { const el = $('toast'); el.textContent = msg; el.classList.add('show'); toastT = dur; }
 export function shotInfo(msg, kill) { const el = $('shotinfo'); el.textContent = msg; el.classList.add('show'); el.classList.toggle('kill', !!kill); shotT = 3; }
 export function hint(msg, dur = 6) { const el = $('hint'); el.textContent = msg; el.classList.add('show'); hintT = dur; }
@@ -140,6 +205,7 @@ export function clearRadio() {
   $('radio').classList.remove('show');
   try { window.speechSynthesis?.cancel(); } catch (e) { /* unsupported */ }
 }
+export function skipRadio() { if (cur) curT = Math.min(curT, 0.05); }
 export function radioBusy() { return !!cur || queue.length > 0; }
 
 export function update(dt) {

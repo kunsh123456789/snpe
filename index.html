@@ -13,6 +13,7 @@
 </head>
 <body>
 <canvas id="gl"></canvas>
+<canvas id="marks"></canvas>
 <canvas id="scope"></canvas>
 <div id="nvfx"></div>
 <div id="fade"></div>
@@ -68,13 +69,14 @@
     <div class="set">
       <label for="setDiff">Difficulty</label>
       <select id="setDiff">
-        <option value="standard">Standard: exact wind readout, spotter calls corrections in mils</option>
-        <option value="realistic">Realistic: read the wind from flags, more sway, rough spotter calls</option>
+        <option value="recruit">Recruit: the scope shows exactly where the bullet will land, wind included. Enemies are marked</option>
+        <option value="standard">Marksman: the scope shows bullet drop, you allow for the wind yourself. Enemies are marked</option>
+        <option value="realistic">Realistic: no aids. Laser, dial and read the wind from the flags</option>
       </select>
     </div>
     <div class="set"><label for="setSens">Mouse sensitivity <output id="sensOut">1.0</output></label><input id="setSens" type="range" min="0.2" max="3" step="0.1" value="1"></div>
     <div class="set"><label for="setVol">Volume <output id="volOut">80</output></label><input id="setVol" type="range" min="0" max="100" step="5" value="80"></div>
-    <div class="set check"><input id="setCam" type="checkbox" checked><label for="setCam">Bullet camera on long shots at mission targets</label></div>
+    <div class="set check"><input id="setCam" type="checkbox" checked><label for="setCam">Slow-motion bullet camera on headshots, long shots and key kills</label></div>
     <div class="set check"><input id="setInv" type="checkbox"><label for="setInv">Invert vertical look</label></div>
     <div class="set check"><input id="setVoice" type="checkbox"><label for="setVoice">Read radio lines aloud (browser voice)</label></div>
     <div class="row"><button class="back primary">Done</button></div>
@@ -96,9 +98,11 @@
       <tr><td>Ask spotter for wind</td><td>V</td></tr>
       <tr><td>Reload</td><td>R</td></tr>
       <tr><td>Night vision</td><td>N</td></tr>
+      <tr><td>Skip radio line</td><td>Enter or Tab</td></tr>
+      <tr><td>Skip bullet camera</td><td>Click</td></tr>
       <tr><td>Pause</td><td>Esc or P</td></tr>
     </table>
-    <p class="note">The reticle marks are in milliradians: one mil covers 1 metre at 1,000 m, 0.5 m at 500 m. Laser the target, dial your zero to that range, then hold into the wind.</p>
+    <p class="note">On Recruit and Marksman, the orange diamond in the scope is where your bullet will land on whatever it covers. Put the diamond on the target, not the crosshair. The reticle marks are in milliradians: one mil covers 1 metre at 1,000 m, 0.5 m at 500 m. Laser the target, dial your zero to that range, then hold into the wind.</p>
     <div class="row"><button class="back primary">Got it</button></div>
   </div>
 </section>
@@ -121,6 +125,12 @@
         <p id="bRifle" class="loadout"></p>
         <h3>Conditions</h3>
         <p id="bCond" class="loadout"></p>
+        <h3><label for="bDiff">Difficulty</label></h3>
+        <select id="bDiff">
+          <option value="recruit">Recruit: diamond shows exactly where the bullet lands</option>
+          <option value="standard">Marksman: diamond shows drop, you hold for wind</option>
+          <option value="realistic">Realistic: no aids</option>
+        </select>
       </aside>
     </div>
     <div class="row"><button id="bBack">Back</button><button id="bDeploy" class="primary">Deploy</button></div>
@@ -153,6 +163,9 @@
     </div>
     <div id="rstate"></div>
   </div>
+  <div id="score"><span>Score</span><b id="scoreval">0</b></div>
+  <div id="hitmark"></div>
+  <div id="popup"><b id="popHead"></b><span id="popPts"></span><small id="popTags"></small></div>
   <div id="radio"><b id="rwho"></b><span id="rtext"></span></div>
   <div id="toast"></div>
   <div id="shotinfo"></div>

@@ -99,6 +99,14 @@ export function distantShot(dist) {
 export function heartbeat(bpm) { if (!ctx) return; const t = now(); tone(t, 'sine', 58, 40, 0.35, 0.12); tone(t + 60 / bpm * 0.32, 'sine', 52, 38, 0.25, 0.12); }
 export function radioBeep() { if (!ctx) return; const t = now(); burst(t, 'bandpass', 2200, 1.5, 0.12, 0.12); tone(t + 0.02, 'square', 1450, 1450, 0.035, 0.07); }
 export function ding() { if (!ctx) return; const t = now(); tone(t, 'sine', 880, 880, 0.12, 0.5); tone(t + 0.12, 'sine', 1320, 1320, 0.1, 0.7); }
+// Interface cues: a dry tick when a round connects, a deeper thump on a kill.
+export function hitConfirm(kill, big) {
+  if (!ctx) return; const t = now();
+  click(t, 5200, 0.14); burst(t, 'bandpass', 1800, 2, 0.12, 0.05);
+  if (kill) { tone(t + 0.02, 'sine', 140, 60, 0.32, 0.22); burst(t + 0.02, 'lowpass', 600, 0.8, 0.2, 0.12); }
+  if (big) { tone(t + 0.12, 'triangle', 660, 660, 0.08, 0.25); tone(t + 0.22, 'triangle', 990, 990, 0.08, 0.35); }
+}
+export function slowmo() { if (!ctx) return; const t = now(); burst(t, 'lowpass', 400, 0.7, 0.18, 1.2, 0.3); tone(t, 'sine', 90, 45, 0.18, 1.4, 0.2); }
 export function fail() { if (!ctx) return; const t = now(); tone(t, 'sawtooth', 220, 110, 0.08, 1.2); }
 
 export function setAmbience({ wind = 3, rain = false, night = false, birds = false } = {}) {

@@ -109,10 +109,11 @@ const M1 = {
   ],
   objectives: [
     { id: 'p200', text: 'Hit the 200 m plate' }, { id: 'p400', text: 'Hit the 400 m plate' },
-    { id: 'p600', text: 'Hit the 600 m plate' }, { id: 'p900', text: 'Hit the 900 m plate' }
+    { id: 'p600', text: 'Hit the 600 m plate' }, { id: 'p900', text: 'Hit the 900 m plate' },
+    { id: 'mover', text: 'Bonus: hit the moving sled at 350 m', optional: true }
   ],
   conditions: 'Light wind from the left, about 2 m/s. Cold, dry air. Steel plates 50 to 60 cm across.',
-  map: { range: 1000, marks: [[-12, -200, 't', '200'], [14, -400, 't', '400'], [-20, -600, 't', '600'], [18, -900, 't', '900'], [-14, 8, 'b']], flags: [[-40, -100], [45, -300], [-50, -500], [50, -750]] },
+  map: { range: 1000, marks: [[0, -350, 't', 'sled'], [-12, -200, 't', '200'], [14, -400, 't', '400'], [-20, -600, 't', '600'], [18, -900, 't', '900'], [-14, 8, 'b']], flags: [[-40, -100], [45, -300], [-50, -500], [50, -750]] },
   terrain: {
     seed: 11, palette: { grass: 0x7b7a4a, grass2: 0x928b58, dirt: 0x7d6c52, rock: 0x7f7a70, snowLine: 420 },
     height(x, z) {
@@ -148,20 +149,33 @@ const M1 = {
     G.plate({ id: 'p400', x: 14, z: -400, r: 0.28 });
     G.plate({ id: 'p600', x: -20, z: -600, r: 0.3 });
     G.plate({ id: 'p900', x: 18, z: -900, r: 0.32 });
+    G.plate({ id: 'mover', x: 0, z: -350, r: 0.32, move: { amp: 12, period: 9 } });
   },
   start(G) {
     G.flags.next = 0;
-    G.say('FINCH', 'Morning, Wren. Coffee\'s cold, wind\'s light. Good day to embarrass yourself.', 1);
-    G.say('FINCH', 'Get on glass with right-click. Mouse wheel zooms. Hold Shift to settle your breathing before you squeeze.', 1.5);
-    G.say('FINCH', 'First plate: two hundred metres, just left of the lane. Rifle\'s zeroed at one hundred, so hold a hair high or dial up with the arrow keys.', 1.5);
+    G.say('FINCH', 'Morning, Wren. Four plates: two, four, six and nine hundred. Ring them all.', 1);
+    if (G.assist) {
+      G.say('FINCH', G.recruit
+        ? 'Right-click to scope. See the orange diamond? That\'s where your round lands, drop and wind included. Put the diamond on the steel, hold Shift, squeeze.'
+        : 'Right-click to scope. The orange diamond shows your drop. Wind\'s on you: hold the diamond into it. Shift steadies your breathing.', 1);
+      G.say('FINCH', 'And there\'s a sled running across the lane at three-fifty. Lead it and it\'s worth a lot of points.', 1.5);
+    } else {
+      G.say('FINCH', 'Get on glass with right-click. Mouse wheel zooms. Hold Shift to settle your breathing before you squeeze.', 1.5);
+      G.say('FINCH', 'First plate: two hundred metres, just left of the lane. Rifle\'s zeroed at one hundred, so hold a hair high or dial up with the arrow keys.', 1.5);
+    }
     G.hint('Click the view to take control · Right-click or E to scope in', 8);
   },
   onPlate(p, G) {
     if (p.hit) { G.say('FINCH', 'Already rang that one.'); return; }
     G.setObj(p.id, { done: true });
+    if (p.id === 'mover') { G.say('FINCH', 'You hit the sled! Show-off.'); return; }
     const order = ['p200', 'p400', 'p600', 'p900'];
     const left = order.filter(id => !G.obj(id).done);
-    const lines = {
+    const lines = G.assist ? {
+      p200: 'Ding. Four hundred next, right of the lane.',
+      p400: 'Good hit. Six hundred, left side. Wind\'s pushing right, so watch it.',
+      p600: 'Nice. Last one: nine hundred. Over a second and a half in the air. Steady.'
+    } : {
       p200: 'Ding. Next: four hundred, right of the lane. Press F to laser it, then dial with the arrows.',
       p400: 'Good hit. Six hundred next, left side. Wind\'s left to right, call it two metres a second. It pushes you right, so hold a little left.',
       p600: 'Nice. Last one: nine hundred. Over a second and a half of flight. Laser it, dial it, hold for the wind, break it clean.'
@@ -185,18 +199,20 @@ const M1 = {
 const m2Noise = makeNoise(22);
 const M2 = {
   id: 'm2', code: '02', title: 'Dravik Pass', place: 'Dravik Pass, Karsk Highlands', time: '09:15, clear, −2 °C',
-  rifle: 'r7s', zero: 100, env: ENV.morning, wind: { dir: 105, speed: 3.2, gust: 1.0 },
+  rifle: 'r7s', zero: 100, assistZero: 450, env: ENV.morning, wind: { dir: 105, speed: 3.2, gust: 1.0 },
   player: { x: 0, z: 0, yaw: 0, pitch: -0.18 }, ambience: { birds: true }, shootBack: true, timer: 300,
   briefing: [
     'Black Ridge militia hold the checkpoint at the mouth of Dravik Pass. In five minutes a relief convoy with medical supplies for the valley towns comes around the bend.',
     'Five militia: two at the barrier, one walking the road, one in the watchtower, and a radio operator sitting near the gate. You are on the slope above them, about 480 metres out.',
     '<p class="intel">If the radio operator reaches the radio tent under the antenna, Black Ridge artillery will know the convoy is coming. He is the priority the moment anyone raises the alarm.</p>',
-    'Your rifle is suppressed. That hides the muzzle blast, not the supersonic crack of the bullet. Drop a man next to his friends and they will know something is wrong.'
+    'Your rifle is suppressed. That hides the muzzle blast, not the supersonic crack of the bullet. Drop a man next to his friends and they will know something is wrong.',
+    'Black Ridge keeps a quick-reaction squad further down the valley. Expect company once the shooting starts.'
   ],
   objectives: [
     { id: 'kill', text: 'Eliminate the checkpoint militia', count: 5, n: 0 },
     { id: 'radio', text: 'Stop the radio operator raising the alarm' },
-    { id: 'time', text: 'Clear the pass before the convoy arrives' }
+    { id: 'time', text: 'Clear the pass before the convoy arrives' },
+    { id: 'reinf', text: 'Stop the reinforcements', count: 4, n: 0, hidden: true }
   ],
   conditions: 'Crosswind from the left, 3 to 4 m/s, gusting. The militia will return fire if they locate you.',
   map: { range: 600, marks: [[28, -500, 'e', 'tower'], [-3, -475, 'e'], [3.5, -484, 'e'], [-40, -472, 'e', 'patrol'], [10, -490, 'e', 'radio op'], [-38, -510, 'x', 'radio'], [-34, -503, 'b'], [-8, -488, 'b']], roads: [[[-600, -480], [600, -480]]] },
@@ -240,6 +256,9 @@ const M2 = {
     W.grass(0, 0, 700, 20, 0x77784a);
     // convoy waiting round the bend
     G2.convoy = [0, 1, 2].map(i => W.vehicle(-900 - i * 22, -472, Math.PI / 2, { type: 'truck', color: i === 1 ? 0xe6e2d6 : 0x4b5320 }));
+    // Black Ridge reinforcements, parked out of sight down the east road
+    G2.reinf = W.vehicle(640, -476, -Math.PI / 2, { type: 'truck', color: 0x3d4128 });
+    W.removeSolid(G2.reinf.userData.solid); G2.reinf.visible = false; G2.rv = 16;
   },
   spawn(G) {
     const r = rng(7);
@@ -248,6 +267,8 @@ const M2 = {
     G.actor({ id: 'gate2', x: 3.5, z: -484, heading: Math.PI / 2, look: militia(r), cover: [6, -471.4], shootBack: true });
     G.actor({ id: 'patrol', x: -40, z: -473, look: militia(r), loop: true, cover: [12, -495.8], shootBack: true,
       path: [{ x: 40, z: -473, w: 3 }, { x: 40, z: -491, w: 2 }, { x: -40, z: -491, w: 4 }, { x: -40, z: -473, w: 2 }] });
+    const covers = [[6, -471.4], [-6, -471.4], [12, -495.8], [33, -491.6]];
+    for (let i = 0; i < 4; i++) G.actor({ id: 'rf' + i, role: 'reinf', x: 44 + i * 1.6, z: -473.4, hidden: true, look: militia(r, { hat: 'helmet', shirt: 0x3a3c2c }), cover: covers[i], shootBack: true, run: 4 });
     G.actor({ id: 'radio', role: 'radio', x: 10, z: -490.6, heading: -2.2, pose: 'sit', look: militia(r, { hat: 'cap', vest: undefined }), target: [-38.5, -509], run: 3.4 });
   },
   start(G) {
@@ -257,6 +278,22 @@ const M2 = {
   },
   update(dt, G) {
     if (G.timer !== null && G.timer < 60 && !G.flags.min) { G.flags.min = 1; G.say('FINCH', 'One minute. I can hear the convoy\'s engines in the valley.'); }
+    if (G.flags.reinf === 1) {
+      // the truck brakes to a stop at the checkpoint and its squad bails out
+      const v = G2.reinf, stop = 46;
+      v.visible = true;
+      const dx = v.position.x - stop;
+      if (dx > 0.15) {
+        G2.rv = Math.min(16, Math.max(2, dx * 0.45));
+        v.position.x -= Math.min(dx, G2.rv * dt); v.position.y = G.world.heightAt(v.position.x, v.position.z);
+      } else {
+        G.flags.reinf = 2;
+        G.world.addSolid(stop, -476, 1.2, 3.2, -Math.PI / 2, v.position.y, v.position.y + 3.8, 'hard');
+        G.actors.filter(a => a.role === 'reinf').forEach((a, i) => { a.show(); a.alertDelay = 0.3 + i * 0.35; });
+        G.say('FINCH', 'Four of them, bailing out of the back! Drop them before they find us!');
+        G.hr(12);
+      }
+    }
     if (G.flags.convoy) {
       for (const v of G2.convoy) {
         v.position.x += 9 * dt;
@@ -272,29 +309,41 @@ const M2 = {
     if (ev === 'alarm') G.fail('The radio operator reached the radio. Black Ridge artillery is now ranging the convoy route.');
   },
   onKill(a, info, G) {
-    const o = G.obj('kill'); o.n++;
+    const F = G.flags;
+    const o = G.obj(a.role === 'reinf' ? 'reinf' : 'kill'); o.n++;
     if (a.role === 'radio') G.setObj('radio', { done: true });
     G.refreshObj();
-    const left = G.actors.filter(x => x.kind === 'enemy' && x.alive).length;
-    if (left === 0) {
+    const alive = G.actors.filter(x => x.kind === 'enemy' && x.alive);
+    const left = alive.filter(x => x.role !== 'reinf').length;
+    if (!F.reinf && left === 0) {
+      F.reinf = 1;
       G.setObj('kill', { done: true }); G.setObj('radio', { done: true }); G.setObj('time', { done: true });
-      G.flags.convoy = 1; G.timerStop();
-      G.say('FINCH', 'Checkpoint\'s clear. Not a shot fired back.' + (G.stats.hitsTaken ? ' Well. Almost.' : ''));
+      G.timerStop();
+      G.say('FINCH', 'Checkpoint\'s clear.' + (G.stats.hitsTaken ? '' : ' Not a shot fired back.'));
+      G.say('FINCH', 'Wait. Dust on the east road. Truck, coming in fast. Somebody called this in.', 0.3);
+      G.setObj('reinf', { hidden: false });
+    } else if (F.reinf && alive.length === 0) {
+      G.setObj('reinf', { done: true });
+      G.flags.convoy = 1;
+      G.say('FINCH', 'That\'s all of them. Pass is ours.');
       G.say('KESTREL ACTUAL', 'Kestrel Actual. Convoy is rolling through Dravik. Good work, Wren. Stand by for new tasking from intelligence.', 0.5);
       G.complete(10);
-    } else G.say('FINCH', pick(Math.random, ['Target down.', 'He\'s down.', 'Good hit.', 'Down. ' + left + ' left.']));
+    } else {
+      const n = F.reinf ? alive.length : left;
+      G.say('FINCH', pick(Math.random, ['Target down.', 'He\'s down.', 'Good hit.', 'Down. ' + n + ' left.']));
+    }
   },
   debrief: [
     'Three trucks of medicine roll through Dravik Pass by ten o\'clock. The valley towns will make it through the month.',
     'That afternoon Kestrel passes down an intelligence package: Marek pays his fighters in cash, and the cash moves through the market town of Sel Varo in a courier\'s briefcase.'
   ]
 };
-const G2 = { convoy: [] };
+const G2 = { convoy: [], reinf: null, rv: 16 };
 
 const m3Noise = makeNoise(33);
 const M3 = {
   id: 'm3', code: '03', title: 'Market Day', place: 'Sel Varo, old town square', time: '12:40, hazy sun, 19 °C',
-  rifle: 'r7', zero: 100, env: ENV.noon, wind: { dir: 250, speed: 2.6, gust: 0.9 },
+  rifle: 'r7', zero: 100, assistZero: 550, env: ENV.noon, wind: { dir: 250, speed: 2.6, gust: 0.9 },
   player: { x: 0, z: 0, yaw: 0, pitch: -0.1 }, ambience: { birds: true }, panicOnShot: true,
   exits: [[-70, -565], [-33.5, -625], [75, -557], [0, -492], [-62, -522]],
   briefing: [
@@ -364,9 +413,9 @@ const M3 = {
       if (i === 6) { o.look.coat = 0x8b8d90; o.look.longCoat = true; }
       G.actor(o);
     }
-    G.actor({ id: 'courier', kind: 'vip', key: true, name: 'Courier', x: -33.5, z: -614, hidden: true, walk: 1.15, run: 3.6,
+    G.actor({ id: 'courier', kind: 'vip', key: true, name: 'Courier', x: -33.5, z: -614, hidden: true, walk: 1.35, run: 3.6,
       look: { shirt: 0x34404d, coat: 0x34404d, pants: 0x262626, skin: 0xc48d68, hair: 0x1a1410, scarf: red, case: true, caseColor: 0x6a4524 },
-      path: [{ x: -33.5, z: -596 }, { x: -20, z: -580 }, { x: -4.6, z: -566.4, w: 22, h: Math.PI * 0.75, talk: true, ev: 'meet' }, { x: 8, z: -566, ev: 'leave' }, { x: 22, z: -560 }, { x: 37, z: -555.4 }],
+      path: [{ x: -33.5, z: -596 }, { x: -20, z: -580 }, { x: -4.6, z: -566.4, w: 16, h: Math.PI * 0.75, talk: true, ev: 'meet' }, { x: 8, z: -566, ev: 'leave' }, { x: 22, z: -560 }, { x: 37, z: -555.4 }],
       endEvent: 'escape', exit: [37, -555.4] });
     G.actor({ id: 'contact', kind: 'vip', name: 'Contact', x: -2.6, z: -568.6, heading: -Math.PI * 0.25, state: 'idle',
       look: { shirt: 0x8b8d90, coat: 0x8b8d90, longCoat: true, pants: 0x2a2a2a, skin: 0xe3b896, hair: 0x9c9c9c },
@@ -381,14 +430,14 @@ const M3 = {
   },
   update(dt, G) {
     const c = G.byId('courier');
-    if (c.hidden && G.time > 14 && c.state !== 'gone') { c.show(); G.say('FINCH', 'Movement, north-west alley. Red scarf, briefcase in his right hand. That\'s our courier.', 1.5); }
+    if (c.hidden && G.time > 6 && c.state !== 'gone') { c.show(); G.say('FINCH', 'Movement, north-west alley. Red scarf, briefcase in his right hand. That\'s our courier.', 1.5); }
     for (const a of G.actors) {
       if (a.kind === 'civ' && a.alive && a.state === 'patrol' && !a.path) {
         a.path = [{ x: -28 + Math.random() * 56, z: -588 + Math.random() * 52, w: 2 + Math.random() * 7 }]; a.pi = 0;
       }
       if (a.kind === 'civ' && a.alive && a.state === 'idle') { a.state = 'patrol'; a.wait = Math.random() * 6; }
     }
-    if (G.flags.metT && G.time > G.flags.metT + 24 && !G.flags.contactLeft) {
+    if (G.flags.metT && G.time > G.flags.metT + 18 && !G.flags.contactLeft) {
       const k = G.byId('contact');
       if (k.alive && k.state === 'idle') { G.flags.contactLeft = 1; k.state = 'patrol'; k.path = [{ x: -18, z: -565 }, { x: -40, z: -565 }, { x: -70, z: -565 }]; k.pi = 0; }
     }
@@ -435,7 +484,7 @@ const G3 = { car: null, carV: 0 };
 
 const m4Noise = makeNoise(44);
 const SABER_PATH = [
-  { x: 250, z: -392 }, { x: 170, z: -391, w: 7 }, { x: 90, z: -389, w: 7 }, { x: 10, z: -392, w: 9 }, { x: -80, z: -390, w: 7 }, { x: -170, z: -394, w: 6 }, { x: -270, z: -396 }
+  { x: 250, z: -392 }, { x: 170, z: -391, w: 3 }, { x: 90, z: -389, w: 3 }, { x: 10, z: -392, w: 4 }, { x: -80, z: -390, w: 3 }, { x: -170, z: -394, w: 3 }, { x: -270, z: -396 }
 ];
 const WAVES = [
   { at: 0, call: 'Two moving out of the north treeline, east end. They\'re heading for the gaps between the houses.', units: [[150, -570, 145, -432], [205, -575, 210, -431]] },
@@ -498,10 +547,10 @@ const M4 = {
     const r = rng(9);
     const gear = (o = {}) => ({ shirt: 0x2b3028, pants: 0x262a24, vest: 0x1d201b, hat: 'helmet', hatColor: 0x2a2e26, rifle: true, strobe: true, pack: 0x2a2e26, skin: pick(r, SKIN), ...o });
     const team = [];
-    team.push(G.actor({ id: 's1', kind: 'friendly', x: 250, z: -392, heading: -Math.PI / 2, walk: 1.7, look: gear(), path: SABER_PATH.slice(1).map(p => ({ ...p })), endEvent: 'extract', state: 'scripted' }));
+    team.push(G.actor({ id: 's1', kind: 'friendly', x: 250, z: -392, heading: -Math.PI / 2, walk: 2.4, look: gear(), path: SABER_PATH.slice(1).map(p => ({ ...p })), endEvent: 'extract', state: 'scripted' }));
     for (let i = 1; i < 5; i++) {
       const def = i === 2;
-      team.push(G.actor({ id: def ? 'defector' : 's' + (i + 1), kind: 'friendly', x: 250 + i * 3.5, z: -392, heading: -Math.PI / 2, walk: 1.7, state: 'follow', look: def ? { shirt: 0x4a4038, coat: 0x4a4038, pants: 0x2a2a2a, skin: 0xd9a882, hair: 0x2a2a2a } : gear() }));
+      team.push(G.actor({ id: def ? 'defector' : 's' + (i + 1), kind: 'friendly', x: 250 + i * 3.5, z: -392, heading: -Math.PI / 2, walk: 2.4, state: 'follow', look: def ? { shirt: 0x4a4038, coat: 0x4a4038, pants: 0x2a2a2a, skin: 0xd9a882, hair: 0x2a2a2a } : gear() }));
     }
     for (let i = 1; i < team.length; i++) team[i].lead = team[i - 1];
     G.flags.team = team; G.flags.hp = 100; G.flags.wave = 0;
@@ -517,10 +566,10 @@ const M4 = {
   },
   update(dt, G) {
     const F = G.flags, team = F.team, lead = team[0];
-    if (G.time > 12 && lead.state === 'scripted' && !F.done) lead.state = 'patrol';
+    if (G.time > 5 && lead.state === 'scripted' && !F.done) lead.state = 'patrol';
     // waves trigger by leader progress
     const reached = lead.pi; // index of next waypoint
-    while (F.wave < WAVES.length && (F.wave === 0 ? G.time > 14 : reached >= WAVES[F.wave].at)) {
+    while (F.wave < WAVES.length && (F.wave === 0 ? G.time > 7 : reached >= WAVES[F.wave].at)) {
       const w = WAVES[F.wave];
       for (const a of G.actors) if (a.o.wave === F.wave && a.hidden) { a.show(); a.state = 'assault'; a.fp = a.o.fp; }
       G.say('FINCH', w.call);
@@ -576,7 +625,7 @@ const M4 = {
 const m5Noise = makeNoise(55);
 const M5 = {
   id: 'm5', code: '05', title: 'Long Shadow', place: 'Kazar Dam, southern provinces', time: '18:05, dusk, 6 °C',
-  rifle: 'lr', zero: 100, env: ENV.dusk, wind: { dir: 70, speed: 4.0, gust: 1.2 }, final: true,
+  rifle: 'lr', zero: 100, assistZero: 1400, env: ENV.dusk, wind: { dir: 70, speed: 4.0, gust: 1.2 }, final: true,
   player: { x: 0, z: 0, yaw: 0, pitch: -0.045 }, ambience: {},
   briefing: [
     'Rell\'s files leave no doubt. Colonel Adrian Vance has been selling Velmoran movements to Dorin Marek for a year. Tonight the two of them meet on the crest of the Kazar Dam to finalise the handover of the southern provinces.',
@@ -659,7 +708,7 @@ const M5 = {
   },
   update(dt, G) {
     const F = G.flags;
-    if (!F.split && G.time > 88) {
+    if (!F.split && G.time > 55) {
       F.split = 1;
       G.say('FINCH', 'They\'re shaking hands. It\'s done. They\'re splitting up.');
       for (const id of ['marek', 'vance']) {
